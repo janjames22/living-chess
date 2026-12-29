@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 29 December 2026:** milestone 1 is under way. Two people can play a whole game on one phone by tapping, under the full rules, with simple characters that slide. A pawn always becomes a queen for now, only a page reload starts a new game, and nothing is saved yet. The owner has not yet said how it looks on a real phone.
-**Next:** the second item of milestone 1 in section 9. The owner still has to open the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone.
+**Status, 29 December 2026:** milestone 1 is under way. Two people can play a whole game on one phone by tapping, under the full rules. Legal squares light up, a pawn becomes the piece the player picks, and there are trays for taken pieces, Undo, New game and a result screen. The characters are simple and only slide. The board can't flip yet, and nothing is saved, so closing the page loses the game. The owner has not yet said how it looks on a real phone.
+**Next:** the third item of milestone 1 in section 9. The owner still has to open the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -249,7 +249,7 @@ Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip
 ### Milestone 1: Chess on one phone
 
 - [x] Full rules for two people taking turns, with simple characters that slide
-- [ ] Legal-square highlights, promotion picker, captured tray, undo, new game, result screen
+- [x] Legal-square highlights, promotion picker, captured tray, undo, new game, result screen
 - [ ] Choice to flip the board after each turn
 - [ ] The game is saved, so closing the app loses nothing
 
@@ -330,15 +330,17 @@ These came up on 29 December 2026 during milestones 0 and 1. The last four happe
 | Trap | What to do |
 |---|---|
 | Board positions are in canvas pixels, which are device pixels: one 45 px square is 135 canvas pixels on a 3× phone | `src/board/startBoard.ts` draws at the screen's full density, because Phaser 4 has no resolution setting and its RESIZE mode looks soft on phones. Take every size from `fitBoard()` in `src/board/layout.ts`, never a fixed number |
-| The build warns that its JavaScript file is over 500 kB | Expected: Phaser is most of the 1.8 MB (480 kB compressed). It is a warning, not an error |
+| The build warns that its JavaScript file is over 500 kB | Expected: Phaser is most of the 1.8 MB (500 kB compressed). It is a warning, not an error |
 | `npm audit` reports 4 moderate problems in glob and minimatch | They sit inside vite-plugin-pwa's build tools, which run only on the developer's computer. `npm audit fix --force` would downgrade vite-plugin-pwa to 1.1.0, so don't. Check again when the plugin updates |
 | Vite won't start a second dev server for the same project, so the browser test fails if one is running on another port | Run it on port 5173, which `npm run e2e` reuses, or stop it first |
-| Screenshots come too late to show a slide, which lasts a quarter of a second | In Playwright, call `page.clock.install()` before opening the page and `page.clock.pauseAt()` after it loads. Then step through the animation with `page.clock.runFor(16)` |
+| Screenshots come too late to show a slide, which lasts a quarter of a second | In Playwright, call `page.clock.install()` before opening the page and `page.clock.pauseAt()` after it loads. Then step through the animation with `page.clock.runFor(16)`. CSS animations, such as pieces arriving in the tray, ignore this clock |
 | When the whole Phaser game closes, its scenes get only the DESTROY event, not SHUTDOWN | Clean up on both, as `src/board/BoardScene.ts` does. Otherwise a closed board keeps reacting to moves |
+| Anything drawn above the canvas is cut off, and the canvas ends a quarter of a square above the board. On a sideways phone it ends at the board's edge | `feetOf()` in `src/board/layout.ts` keeps a picked-up piece inside. A leaping knight in milestone 2 needs more room: raise the height in `.board`'s `aspect-ratio` in `src/index.css`, or limit the leap |
+| In development, React opens each window, closes it and opens it again. The browser reports the closing late, so a window that listened for `close` would shut at once | `src/ui/Dialog.tsx` listens for `cancel` instead, which Escape and the phone's back button send |
 | A cloud session has Node 22 | Download the Node 24 Linux x64 build from nodejs.org, unpack it and put its `bin` folder first on the PATH before `npm install`. Check with `node -v` |
 | In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
 | A cloud session's files are lost when its computer is recycled | Push to GitHub before stopping |
-| A phone can't reach a dev server that runs in a cloud session | Update the owner's [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) (artifact `729fa79d-9d82-41de-bc32-1ecec27171a2`). Every file in it must be read before it goes up, and the full 1.8 MB build is too big to read. So build only the project's own code, unminified, and load the libraries through an import map: `https://cdn.jsdelivr.net/npm/phaser@4.3.0/dist/phaser.esm.min.js` and `https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js`. The preview leaves React out and fills in the turn line by hand, so React screens such as the promotion picker will need another way to be shown. The preview needs internet; the real app does not |
+| A phone can't reach a dev server that runs in a cloud session | Update the owner's [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) (artifact `729fa79d-9d82-41de-bc32-1ecec27171a2`). Every file in it must be read before it goes up, and the full 1.8 MB build is too big to read. So build only the project's own code, unminified, with Phaser, chess.js and React left out, and let the import map in the page's `index.html` load those from jsDelivr. React's package has no files that a browser can load as they are, so Preact 11.3.0 stands in for it, and the preview shows the real `App`. To rebuild it, copy `index.html` and the last lines of the JavaScript file, which start the game, from the artifact. The preview needs internet; the real app does not |
 
 ## 11. Questions for the owner
 
@@ -370,6 +372,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 29 Dec 2026 | Milestone 1, second item. A picked-up piece lights up its legal squares: gold dots, and red squares with a gold frame where it takes a piece. A pawn on the last row opens a picker with four pieces. Taken pieces line up above and below the board. Undo takes back one move at a time, even after the game has ended, and the pieces slide back. New game asks first if a game is still going. A window says who won and why. `play()` in `src/core/game.ts` now refuses a pawn move to the last row without a chosen piece. The browser tests cover all six parts, and the preview now shows the real screens | Milestone 1, third item: a choice to flip the board after each turn |
 | 29 Dec 2026 | Milestone 1, first item. The session is `src/core/game.ts`: every move goes through its `play()`, which checks it with chess.js and makes one `MoveEvent`. The board (`src/board/BoardPieces.ts`) slides the pieces and always ends by showing chess.js's position, so a skipped slide can't leave a wrong board. The simple characters are drawn in code (`src/board/pieceArt.ts`) and can be told apart at 45 px. A line at the top says whose turn it is, check, or how the game ended. Unit tests cover both castlings, en passant for both colours, promotion, stalemate and all three draws. The browser test taps through a whole game and reads the final board off a screenshot. The preview now plays, and the project is on GitHub | Milestone 1, second item: highlights, promotion picker, captured tray, undo, new game, result screen |
 | 29 Dec 2026 | Milestone 0 in a cloud session: Node 24, the project (Vite 8, React 19, TypeScript 7, Phaser 4.3, chess.js 1.4, js-chess-engine 2.4.6) and git. An empty board fills a 360 px phone with 45 px squares. Layout tests and a phone-sized browser test pass. Made a private preview page so the owner can see the board on a phone | Owner checks the preview on a phone. Put the project on GitHub. Milestone 1 |
 | 29 Dec 2026 | Wrote the plan. Tested the rules, bot, board and offline tools in a throwaway project | Milestone 0 |

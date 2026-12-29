@@ -21,22 +21,49 @@ interface Position {
   result: Result | null
 }
 
-export interface GameState extends Position {
+/** A square the picked-up piece may move to. */
+export interface Target {
+  square: Square
+  /** The move takes a piece. With en passant, that piece stands on another square. */
+  captures: boolean
+  /** The move takes a pawn to the last row, so the player must choose a new piece. */
+  promotes: boolean
+}
+
+/** What the player on this phone is doing between moves. */
+interface Hand {
+  /** The square of the piece picked up, if any. */
+  selected: Square | null
+  /** Where that piece may go. */
+  targets: Target[]
+  /** A pawn move that waits for the player to choose the new piece. */
+  promoting: { from: Square; to: Square } | null
+}
+
+export interface GameState extends Position, Hand {
   /** Every move so far, in order. The board acts out the ones it has not shown. */
   events: MoveEvent[]
-  /** The square of the piece picked up on this phone, if any. */
-  selected: Square | null
   /**
    * Makes a move if chess.js allows it. Every move goes through here, from
-   * this phone, the bot or an online rival. Until the promotion picker
-   * arrives, a pawn always becomes a queen.
+   * this phone, the bot or an online rival. A pawn that reaches the last row
+   * needs `promotion`; without it the move is refused.
    */
   play(from: Square, to: Square, promotion?: PieceSymbol): boolean
   /** A tap on a square: picks a piece up, puts it down, or moves it there. */
   tap(square: Square): void
+  /** Makes the waiting pawn move, with the piece the player chose. */
+  promote(piece: PieceSymbol): void
+  /** Puts the picked-up piece back, and forgets a waiting pawn move. */
+  putDown(): void
+  /** Takes back the last move, even one that ended the game. */
+  undo(): void
+  /** Starts again from the first position. */
+  restart(): void
 }
 
 export type Game = StoreApi<GameState>
+
+const EMPTY_HAND: Hand = { selected: null, targets: [], promoting: null }
 
 /**
  * One game for two people taking turns.
@@ -45,14 +72,14 @@ export type Game = StoreApi<GameState>
  * saved game: a FEN forgets earlier moves, so repetition draws would be missed.
  */
 export function createGame(startFen?: string): Game {
-  const chess = new Chess(startFen)
+  let chess = new Chess(startFen)
 
   return createStore<GameState>()((set, get) => ({
     ...readPosition(chess),
+    ...EMPTY_HAND,
     events: [],
-    selected: null,
 
-    play(from, to, promotion = 'q') {
+    play(from, to, promotion) {
       if (get().result) return false
 
       let move: Move
@@ -64,22 +91,47 @@ export function createGame(startFen?: string): Game {
 
       const position = readPosition(chess)
       const event = toMoveEvent(move, outcomeOf(position))
-      set({ ...position, events: [...get().events, event], selected: null })
+      set({ ...position, ...EMPTY_HAND, events: [...get().events, event] })
       return true
     },
 
     tap(square) {
-      const { pieces, turn, selected, result, play } = get()
+      const { pieces, turn, selected, targets, result, play, putDown } = get()
       if (result) return
 
       const piece = pieces.find((p) => p.square === square)
-      if (piece?.color === turn) {
-        // Pick it up, put it back, or switch to another of your pieces
-        set({ selected: square === selected ? null : square })
-      } else if (selected && !play(selected, square)) {
-        // Not a legal square, so the piece goes back down
-        set({ selected: null })
+      if (piece?.color === turn && square !== selected) {
+        // Pick it up, or switch to another of your pieces
+        set({ selected: square, targets: readTargets(chess, square), promoting: null })
+        return
       }
+      if (!selected) return
+
+      const target = targets.find((t) => t.square === square)
+      if (target?.promotes) {
+        set({ promoting: { from: selected, to: square } })
+      } else if (!target || !play(selected, square)) {
+        putDown() // the piece's own square, or one it may not move to
+      }
+    },
+
+    promote(piece) {
+      const { promoting, play } = get()
+      if (promoting) play(promoting.from, promoting.to, piece)
+    },
+
+    putDown() {
+      set(EMPTY_HAND)
+    },
+
+    undo() {
+      if (!chess.undo()) return // there is no move to take back
+      set({ ...readPosition(chess), ...EMPTY_HAND, events: get().events.slice(0, -1) })
+    },
+
+    restart() {
+      chess = new Chess(startFen)
+      set({ ...readPosition(chess), ...EMPTY_HAND, events: [] })
     },
   }))
 }
@@ -91,6 +143,20 @@ function readPosition(chess: Chess): Position {
     inCheck: chess.inCheck(),
     result: readResult(chess),
   }
+}
+
+/** The squares chess.js lets the piece on `square` move to, each one once. */
+function readTargets(chess: Chess, square: Square): Target[] {
+  const targets = new Map<Square, Target>()
+  // A promotion is listed four times, once for each new piece
+  for (const move of chess.moves({ square, verbose: true })) {
+    targets.set(move.to, {
+      square: move.to,
+      captures: move.captured !== undefined,
+      promotes: move.isPromotion(),
+    })
+  }
+  return [...targets.values()]
 }
 
 function readResult(chess: Chess): Result | null {

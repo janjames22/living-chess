@@ -2,12 +2,11 @@ import type { Color, PieceSymbol, Square } from 'chess.js'
 import Phaser from 'phaser'
 import type { PlacedPiece } from '../core/game'
 import type { MoveEvent } from '../core/moveEvent'
-import { fileAndRank, fitBoard, squareCorner, type BoardLayout } from './layout'
+import { feetOf, fileAndRank, fitBoard, type BoardLayout } from './layout'
 import { drawPiece } from './pieceArt'
 
 const SLIDE_MS = 250
 const PUFF_MS = 300
-const LIFT = 0.12 // how far a picked-up piece rises, in squares
 const DUST = 0xfff6e3
 const DUST_EDGE = 0x7a5434
 
@@ -15,6 +14,11 @@ const DUST_EDGE = 0x7a5434
 const STANDING = 10
 const MOVING = 20
 const PUFF = 30
+
+interface Slide {
+  from: Square
+  to: Square
+}
 
 /**
  * The pieces on the board.
@@ -54,21 +58,46 @@ export class BoardPieces {
     if (square) this.moveHome(square)
   }
 
+  /** Jumps to a position without sliding, for a new game. */
+  show(position: PlacedPiece[]): void {
+    this.position = position
+    this.finish()
+  }
+
   /** Slides the pieces of one move to where they now stand. */
   act(event: MoveEvent, position: PlacedPiece[]): void {
     this.finish()
     this.position = position
 
-    const { from, to, captured, castle } = event
+    const { captured } = event
     const rival = captured && this.images.get(captured.square)
     if (captured && rival) {
       this.images.delete(captured.square)
       this.leaving.add(rival)
     }
+    this.slide(slidesOf(event), () => {
+      if (captured) this.puff(captured.square)
+    })
+  }
 
-    const slides = castle
-      ? [{ from, to }, { from: castle.rookFrom, to: castle.rookTo }]
-      : [{ from, to }]
+  /** Slides the pieces of a move back, after it has been taken back. */
+  takeBack(event: MoveEvent, position: PlacedPiece[]): void {
+    this.finish()
+    this.position = position
+
+    const { color, piece, captured } = event
+    // A pawn that had become another piece walks back as a pawn
+    this.images.get(event.to)?.setTexture(textureKey(piece, color))
+    this.slide(slidesOf(event).map(({ from, to }) => ({ from: to, to: from })))
+
+    // The captured piece is back at once, and the other piece slides off it
+    if (captured) {
+      const rival = color === 'w' ? 'b' : 'w'
+      this.place({ square: captured.square, type: captured.piece, color: rival })
+    }
+  }
+
+  private slide(slides: Slide[], onArrival?: () => void): void {
     const moving: { image: Phaser.GameObjects.Image; x: number; y: number }[] = []
     for (const slide of slides) {
       const image = this.images.get(slide.from)
@@ -87,7 +116,7 @@ export class BoardPieces {
       ease: 'Sine.easeInOut',
       onComplete: () => {
         this.showPosition()
-        if (captured) this.puff(captured.square)
+        onArrival?.()
       },
     })
   }
@@ -102,18 +131,23 @@ export class BoardPieces {
   private showPosition(): void {
     this.leaving.clear(true, true)
 
-    const before = this.images
-    this.images = new Map()
-    for (const { square, type, color } of this.position) {
-      const key = textureKey(type, color)
-      const image = before.get(square) ?? this.scene.add.image(0, 0, key)
-      before.delete(square)
-      // The texture changes when a pawn is promoted, and its size with the board's
-      image.setTexture(key).setOrigin(0.5, 1).setDepth(STANDING + 7 - fileAndRank(square).rank)
-      this.images.set(square, image)
-      this.moveHome(square)
+    const occupied = new Set(this.position.map(({ square }) => square))
+    for (const [square, image] of this.images) {
+      if (occupied.has(square)) continue
+      image.destroy()
+      this.images.delete(square)
     }
-    for (const image of before.values()) image.destroy()
+    for (const piece of this.position) this.place(piece)
+  }
+
+  /** Stands one piece on its square, with a new picture if the square has none. */
+  private place({ square, type, color }: PlacedPiece): void {
+    const key = textureKey(type, color)
+    const image = this.images.get(square) ?? this.scene.add.image(0, 0, key)
+    // The texture changes when a pawn is promoted, and its size with the board's
+    image.setTexture(key).setOrigin(0.5, 1).setDepth(STANDING + 7 - fileAndRank(square).rank)
+    this.images.set(square, image)
+    this.moveHome(square)
   }
 
   private moveHome(square: Square): void {
@@ -121,13 +155,8 @@ export class BoardPieces {
     this.images.get(square)?.setPosition(x, y)
   }
 
-  /** Where a piece's feet go: the middle of the square's bottom edge. */
   private homeOf(square: Square): { x: number; y: number } {
-    const { file, rank } = fileAndRank(square)
-    const corner = squareCorner(this.layout, file, rank)
-    const lift = square === this.lifted ? Math.round(this.layout.square * LIFT) : 0
-
-    return { x: corner.x + this.layout.square / 2, y: corner.y + this.layout.square - lift }
+    return feetOf(this.layout, square, square === this.lifted)
   }
 
   /** A captured piece turns into a puff of dust, unless the phone is set to reduce motion. */
@@ -159,6 +188,13 @@ export class BoardPieces {
       })
     }
   }
+}
+
+/** The pieces a move slides: one, or two when castling. */
+function slidesOf({ from, to, castle }: MoveEvent): Slide[] {
+  return castle
+    ? [{ from, to }, { from: castle.rookFrom, to: castle.rookTo }]
+    : [{ from, to }]
 }
 
 function textureKey(type: PieceSymbol, color: Color): string {

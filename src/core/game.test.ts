@@ -2,7 +2,7 @@ import type { PieceSymbol, Square } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { createGame, type Game } from './game'
 
-// Plays moves written like "e2e4", or "b7b8n" to promote to a knight
+// Plays moves written like "e2e4", or "a7a8n" to turn the pawn into a knight
 function play(game: Game, moves: string): void {
   for (const move of moves.split(' ')) {
     const from = move.slice(0, 2) as Square
@@ -20,6 +20,16 @@ function lastEvent(game: Game) {
 function pieceOn(game: Game, square: Square): string | undefined {
   const piece = game.getState().pieces.find((p) => p.square === square)
   return piece && piece.color + piece.type
+}
+
+// Picks a piece up and lists where it may go. "x" marks a capture and "=" a promotion
+function targetsOf(game: Game, square: Square): string {
+  game.getState().tap(square)
+  return game
+    .getState()
+    .targets.map((t) => (t.captures ? 'x' : '') + t.square + (t.promotes ? '=' : ''))
+    .sort()
+    .join(' ')
 }
 
 describe('taking turns', () => {
@@ -112,21 +122,25 @@ describe('en passant', () => {
 describe('promotion', () => {
   const almostThere = '8/P6k/8/8/8/8/8/K7 w - - 0 1'
 
-  it('turns a pawn into a queen unless another piece is chosen', () => {
-    const queen = createGame(almostThere)
-    play(queen, 'a7a8')
-    expect(lastEvent(queen)).toMatchObject({ piece: 'p', promotion: 'q' })
-    expect(pieceOn(queen, 'a8')).toBe('wq')
+  it.each(['q', 'r', 'b', 'n'] as const)('turns a pawn into the chosen piece: %s', (piece) => {
+    const game = createGame(almostThere)
+    play(game, `a7a8${piece}`)
 
-    const knight = createGame(almostThere)
-    play(knight, 'a7a8n')
-    expect(lastEvent(knight)).toMatchObject({ piece: 'p', promotion: 'n' })
-    expect(pieceOn(knight, 'a8')).toBe('wn')
+    expect(lastEvent(game)).toMatchObject({ piece: 'p', promotion: piece })
+    expect(pieceOn(game, 'a8')).toBe(`w${piece}`)
+  })
+
+  it('is refused without a choice, or with a piece the rules forbid', () => {
+    const game = createGame(almostThere)
+
+    expect(game.getState().play('a7', 'a8')).toBe(false)
+    expect(game.getState().play('a7', 'a8', 'k')).toBe(false)
+    expect(game.getState().play('a7', 'a8', 'p')).toBe(false)
   })
 
   it('works together with a capture', () => {
     const game = createGame('1n5k/P7/8/8/8/8/8/K7 w - - 0 1')
-    play(game, 'a7b8')
+    play(game, 'a7b8q')
 
     expect(lastEvent(game)).toMatchObject({
       san: 'axb8=Q+',
@@ -246,5 +260,186 @@ describe('tapping the board', () => {
 
     game.getState().tap('a2')
     expect(game.getState().selected).toBeNull()
+  })
+})
+
+describe('legal squares', () => {
+  it('lists where the picked-up piece may go, and forgets them when it is put down', () => {
+    const game = createGame()
+
+    expect(targetsOf(game, 'e2')).toBe('e3 e4')
+    expect(targetsOf(game, 'b1')).toBe('a3 c3')
+    expect(targetsOf(game, 'a1')).toBe('') // a rook shut in by its own side
+
+    game.getState().tap('b1')
+    game.getState().putDown()
+    expect(game.getState()).toMatchObject({ selected: null, targets: [] })
+  })
+
+  it('forgets them when a move is made', () => {
+    const game = createGame()
+    game.getState().tap('e2')
+    game.getState().tap('e4')
+
+    expect(game.getState().targets).toEqual([])
+  })
+
+  it('marks the squares where a piece is taken, also with en passant', () => {
+    const game = createGame()
+    play(game, 'e2e4 a7a6 e4e5 d7d5')
+    expect(targetsOf(game, 'e5')).toBe('e6 xd6')
+
+    play(game, 'e5d6 e8d7')
+    expect(targetsOf(game, 'd6')).toBe('xc7 xe7')
+  })
+
+  it('includes castling', () => {
+    const game = createGame('r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1')
+
+    expect(targetsOf(game, 'e1')).toBe('c1 d1 f1 g1')
+  })
+
+  it('leaves out moves that would leave your own king in check', () => {
+    // The bishop on e2 shields the king from the rook on e4
+    const pinned = createGame('4k3/8/8/8/4r3/8/4B3/4K3 w - - 0 1')
+    expect(targetsOf(pinned, 'e2')).toBe('')
+
+    // In check from h4, White can only put something in between
+    const inCheck = createGame()
+    play(inCheck, 'f2f3 e7e5 b1c3 d8h4')
+    expect(targetsOf(inCheck, 'g2')).toBe('g3')
+    expect(targetsOf(inCheck, 'c3')).toBe('')
+  })
+
+  it('lists the last row once, although a pawn can become four pieces there', () => {
+    const game = createGame('1n5k/P7/8/8/8/8/8/K7 w - - 0 1')
+
+    expect(targetsOf(game, 'a7')).toBe('a8= xb8=')
+  })
+})
+
+describe('choosing a new piece', () => {
+  const almostThere = '1n5k/P7/8/8/8/8/8/K7 w - - 0 1'
+
+  it('waits for the choice before anything moves', () => {
+    const game = createGame(almostThere)
+    game.getState().tap('a7')
+    game.getState().tap('b8')
+
+    expect(game.getState()).toMatchObject({
+      promoting: { from: 'a7', to: 'b8' },
+      selected: 'a7',
+      turn: 'w',
+      events: [],
+    })
+    expect(pieceOn(game, 'a7')).toBe('wp')
+
+    game.getState().promote('r')
+    expect(lastEvent(game)).toMatchObject({ san: 'axb8=R+', promotion: 'r' })
+    expect(game.getState()).toMatchObject({ promoting: null, selected: null, targets: [], turn: 'b' })
+  })
+
+  it('can be called off, which puts the pawn back', () => {
+    const game = createGame(almostThere)
+    game.getState().tap('a7')
+    game.getState().tap('a8')
+    game.getState().putDown()
+
+    expect(game.getState()).toMatchObject({ promoting: null, selected: null, turn: 'w', events: [] })
+    game.getState().promote('q') // too late: nothing is waiting any more
+    expect(game.getState().events).toEqual([])
+  })
+})
+
+describe('undo', () => {
+  // The state without its functions, to compare two moments of a game
+  const snapshot = (game: Game) => JSON.parse(JSON.stringify(game.getState()))
+
+  it('does nothing when no move has been made', () => {
+    const game = createGame()
+    const before = game.getState()
+
+    before.undo()
+    expect(game.getState()).toBe(before)
+  })
+
+  it('goes back one move at a time, through every kind of move', () => {
+    const game = createGame()
+    // En passant, a promotion on a capture, castling by both sides, and checks
+    const moves =
+      'a2a4 e7e5 a4a5 b7b5 a5b6 g8f6 b6b7 f8c5 b7a8n e8g8 g1f3 d7d6 e2e3 f6g4 ' +
+      'f1d3 a7a5 e1g1 a5a4 d3h7 g8h8 h7g6 d8h4 f3h4 g4f6 d1h5 f6h5 g6h5 f7f5 h4g6'
+    const history = [snapshot(game)]
+    for (const move of moves.split(' ')) {
+      play(game, move)
+      history.push(snapshot(game))
+    }
+
+    while (history.length > 0) {
+      expect(snapshot(game)).toEqual(history.pop())
+      game.getState().undo()
+    }
+  })
+
+  it('takes back a checkmate, and the game goes on', () => {
+    const game = createGame()
+    play(game, 'f2f3 e7e5 g2g4 d8h4')
+    game.getState().undo()
+
+    expect(game.getState()).toMatchObject({ result: null, turn: 'b', inCheck: false })
+    play(game, 'd8e7')
+    expect(lastEvent(game).san).toBe('Qe7')
+  })
+
+  it('counts repeated positions correctly afterwards', () => {
+    const game = createGame()
+    const backAndForth = 'g1f3 g8f6 f3g1 f6g8'
+    play(game, `${backAndForth} ${backAndForth}`)
+    expect(game.getState().result?.reason).toBe('repetition')
+
+    // Taking the last move back and playing it again is still the third time, not the fourth
+    game.getState().undo()
+    expect(game.getState().result).toBeNull()
+    play(game, 'f6g8')
+    expect(game.getState().result?.reason).toBe('repetition')
+
+    // Back to the second time: the draw needs the whole dance again
+    for (let i = 0; i < 4; i++) game.getState().undo()
+    expect(game.getState().result).toBeNull()
+    play(game, 'g1f3 g8f6 f3g1')
+    expect(game.getState().result).toBeNull()
+    play(game, 'f6g8')
+    expect(game.getState().result?.reason).toBe('repetition')
+  })
+
+  it('also puts down a piece that was picked up', () => {
+    const game = createGame()
+    play(game, 'e2e4')
+    game.getState().tap('e7')
+    game.getState().undo()
+
+    expect(game.getState()).toMatchObject({ selected: null, targets: [], turn: 'w' })
+  })
+})
+
+describe('a new game', () => {
+  it('puts every piece back and starts with White', () => {
+    const game = createGame()
+    const start = game.getState()
+    play(game, 'f2f3 e7e5 g2g4 d8h4')
+    game.getState().restart()
+
+    expect(game.getState()).toEqual(start)
+    play(game, 'e2e4')
+  })
+
+  it('forgets the positions of the last game', () => {
+    const game = createGame()
+    const backAndForth = 'g1f3 g8f6 f3g1 f6g8'
+    play(game, backAndForth) // the starting position for the second time
+    game.getState().restart()
+    play(game, backAndForth) // only the second time in this game
+
+    expect(game.getState().result).toBeNull()
   })
 })

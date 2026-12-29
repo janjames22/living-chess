@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { Chess, type Square } from 'chess.js'
-import { expectedPieces, photograph, readPieces, tap } from './phone'
+import { Chess } from 'chess.js'
+import { changedSquares, expectBoard, photograph, play, tap } from './phone'
 
 let problems: string[]
 
@@ -27,14 +27,16 @@ test('the board opens and fills a small phone screen', async ({ page }) => {
   const canvas = page.getByTestId('board').locator('canvas')
   await expect(canvas).toHaveCount(1)
 
-  // 8 squares of 45 px fill the 360 px screen
+  // 8 squares of 45 px fill the 360 px screen. The canvas is a little taller, so
+  // a picked-up piece on the top row has room to rise
   const box = await canvas.boundingBox()
   expect(box?.width).toBeCloseTo(360, 0)
+  expect(box?.height).toBeGreaterThan(370)
 
   await page.screenshot({ path: 'test-results/start.png' })
 })
 
-test.describe('a whole game', () => {
+test.describe('playing', () => {
   // Fewer pixels to draw, so the game plays faster. The test above covers sharp screens
   test.use({ deviceScaleFactor: 1 })
 
@@ -46,33 +48,119 @@ test.describe('a whole game', () => {
     // White takes en passant, promotes on a capture, and mates with the new
     // queen. Both sides castle. A move starts before the last slide has ended.
     const moves =
-      'a2a4 e7e5 a4a5 b7b5 a5b6 g8f6 b6b7 f8c5 b7a8 e8g8 ' +
+      'a2a4 e7e5 a4a5 b7b5 a5b6 g8f6 b6b7 f8c5 b7a8q e8g8 ' +
       'g1f3 d7d6 e2e3 f6g4 f1d3 a7a5 e1g1 a5a4 a8e4 a4a3 e4h7'
 
     for (const move of moves.split(' ')) {
-      const from = move.slice(0, 2) as Square
-      const to = move.slice(2) as Square
-
-      await tap(page, from)
-      await tap(page, to)
-
-      chess.move({ from, to, promotion: 'q' })
+      await play(page, chess, move)
       if (!chess.isGameOver()) {
         await expect(status).toHaveText(chess.turn() === 'w' ? "White's turn" : "Black's turn")
       }
     }
 
+    // The board stays in view for a moment, then the result opens over it
     await expect(status).toHaveText('Checkmate! White wins')
+    const result = page.getByRole('dialog', { name: 'White wins!' })
+    await expect(result).toBeVisible()
+    await page.screenshot({ path: 'test-results/result.png' })
 
-    // The last slide ends with every piece where chess.js says it is
-    await expect
-      .poll(async () => readPieces(await photograph(page), start))
-      .toEqual(expectedPieces(chess))
+    await result.getByRole('button', { name: 'See the board' }).click()
+    await expect(result).toBeHidden()
+    await expectBoard(page, start, chess)
     await page.screenshot({ path: 'test-results/checkmate.png' })
 
     // The game is over, so nothing moves any more
     await tap(page, 'a3')
     await tap(page, 'b2')
     await expect(status).toHaveText('Checkmate! White wins')
+
+    // No question this time: there is no game left to lose
+    await page.getByRole('button', { name: 'New game' }).click()
+    await expect(status).toHaveText("White's turn")
+    await expectBoard(page, start, new Chess())
+  })
+
+  test('a picked-up piece lights up the squares it may go to', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    await play(page, chess, 'e2e4 d7d5')
+    await expectBoard(page, start, chess)
+    const resting = await photograph(page)
+    const lit = async () => changedSquares(resting, await photograph(page))
+
+    await tap(page, 'e4') // it can step forward or take on d5
+    await expect.poll(lit).toEqual(['d5', 'e4', 'e5'])
+
+    await tap(page, 'g1')
+    await expect.poll(lit).toEqual(['e2', 'f3', 'g1', 'h3'])
+
+    await tap(page, 'g1')
+    await expect.poll(lit).toEqual([])
+  })
+
+  test('a pawn on the last row becomes the piece the player picks', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    await play(page, chess, 'a2a4 e7e5 a4a5 b7b5 a5b6 g8f6 b6b7 f8c5')
+    await expectBoard(page, start, chess)
+    const resting = await photograph(page)
+
+    // Tapping beside the picker puts the pawn back
+    const picker = page.getByRole('dialog', { name: 'Your pawn becomes a…' })
+    await tap(page, 'b7')
+    await tap(page, 'a8')
+    await expect(picker).toBeVisible()
+    await page.screenshot({ path: 'test-results/picker.png' })
+    await page.touchscreen.tap(180, 20)
+    await expect(picker).toBeHidden()
+    expect(changedSquares(resting, await photograph(page))).toEqual([])
+
+    await play(page, chess, 'b7a8n')
+    await expect(picker).toBeHidden()
+    await expectBoard(page, start, chess)
+  })
+
+  test('undo gives a captured piece back', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    const byWhite = page.getByRole('img', { name: 'Taken by White' })
+    const byBlack = page.getByRole('img', { name: 'Taken by Black' })
+    const undo = page.getByRole('button', { name: 'Undo' })
+    await expect(undo).toBeDisabled()
+
+    await play(page, chess, 'd2d4 e7e5 d4e5 d8g5 a2a3 g5e5 g1f3 a7a6 f3e5')
+    await expect(byWhite).toHaveAccessibleName('Taken by White: queen, pawn')
+    await expect(byBlack).toHaveAccessibleName('Taken by Black: pawn')
+
+    // Undo doesn't wait for the last slide to end
+    await undo.click()
+    chess.undo()
+    await expect(byWhite).toHaveAccessibleName('Taken by White: pawn')
+    await expect(page.getByRole('status')).toHaveText("White's turn")
+    await expectBoard(page, start, chess)
+
+    // All the way back to the start
+    for (let i = 0; i < 8; i++) await undo.click()
+    await expect(undo).toBeDisabled()
+    await expect(byBlack).toHaveAccessibleName('Taken by Black: nothing')
+    await expectBoard(page, start, new Chess())
+  })
+
+  test('a new game asks first when a game is still going', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    await play(page, chess, 'e2e4 e7e5')
+
+    const question = page.getByRole('dialog', { name: 'Start a new game?' })
+    await page.getByRole('button', { name: 'New game' }).click()
+    await question.getByRole('button', { name: 'Keep playing' }).click()
+    await expect(question).toBeHidden()
+    await expectBoard(page, start, chess)
+
+    await page.getByRole('button', { name: 'New game' }).click()
+    await question.getByRole('button', { name: 'New game' }).click()
+    await expect(question).toBeHidden()
+    await expect(page.getByRole('status')).toHaveText("White's turn")
+    await expectBoard(page, start, new Chess())
   })
 })

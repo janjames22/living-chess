@@ -18,7 +18,9 @@ const LIGHT_SQUARE = 0xeedcb3
 const DARK_SQUARE = 0xa97a52
 const LIGHT_INK = '#eedcb3'
 const DARK_INK = '#7a5434'
-const SELECTED = 0xf6c945
+const GOLD = 0xf6c945 // the picked-up piece and its legal squares
+const GOLD_EDGE = 0x7a5434
+const CAPTURE = 0xd9412b
 
 /** Emitted on game.events each time the board has been drawn. */
 export const BOARD_DRAWN = 'board-drawn'
@@ -28,7 +30,7 @@ export class BoardScene extends Phaser.Scene {
   private readonly session: Game
   private layout: BoardLayout = fitBoard(0, 0)
   private squares!: Phaser.GameObjects.Graphics
-  private marker!: Phaser.GameObjects.Rectangle
+  private markers!: Phaser.GameObjects.Graphics
   private fileLabels: Phaser.GameObjects.Text[] = []
   private rankLabels: Phaser.GameObjects.Text[] = []
   private pieces!: BoardPieces
@@ -40,7 +42,7 @@ export class BoardScene extends Phaser.Scene {
 
   create(): void {
     this.squares = this.add.graphics()
-    this.marker = this.add.rectangle(0, 0, 0, 0, SELECTED, 0.75).setOrigin(0)
+    this.markers = this.add.graphics()
 
     // Each label sits on a square of one colour, so it takes the other colour's ink
     this.fileLabels = FILES.map((name, file) =>
@@ -69,9 +71,16 @@ export class BoardScene extends Phaser.Scene {
   /** Follows the session. It has already changed by now; the board only catches up. */
   private watchSession(): () => void {
     return this.session.subscribe((state, before) => {
-      if (state.selected !== before.selected) this.showSelected()
-      for (const event of state.events.slice(before.events.length)) {
-        this.pieces.act(event, state.pieces)
+      if (state.selected !== before.selected) this.showHand()
+      if (state.events === before.events) return
+
+      const added = state.events.length - before.events.length
+      if (added === 1) {
+        this.pieces.act(state.events[state.events.length - 1], state.pieces)
+      } else if (added === -1) {
+        this.pieces.takeBack(before.events[before.events.length - 1], state.pieces)
+      } else {
+        this.pieces.show(state.pieces)
       }
     })
   }
@@ -98,19 +107,41 @@ export class BoardScene extends Phaser.Scene {
     this.layout = fitBoard(this.scale.gameSize.width, this.scale.gameSize.height)
     this.drawSquares()
     this.pieces.resize(this.layout)
-    this.showSelected()
+    this.showHand()
     this.game.events.emit(BOARD_DRAWN)
   }
 
-  /** Raises the picked-up piece and colours its square. */
-  private showSelected(): void {
-    const { selected } = this.session.getState()
+  /** Raises the picked-up piece, colours its square and lights up its legal squares. */
+  private showHand(): void {
+    const { selected, targets } = this.session.getState()
+    const { markers } = this
+    const size = this.layout.square
+
     this.pieces.lift(selected)
-    this.marker.setVisible(selected !== null)
-    if (selected) {
-      const { file, rank } = fileAndRank(selected)
-      const { x, y } = squareCorner(this.layout, file, rank)
-      this.marker.setPosition(x, y).setSize(this.layout.square, this.layout.square)
+    markers.clear()
+    if (!selected) return
+
+    const cornerOf = (square: Square) => {
+      const { file, rank } = fileAndRank(square)
+      return squareCorner(this.layout, file, rank)
+    }
+
+    const home = cornerOf(selected)
+    markers.fillStyle(GOLD, 0.75).fillRect(home.x, home.y, size, size)
+
+    for (const { square, captures } of targets) {
+      const { x, y } = cornerOf(square)
+      if (captures) {
+        // A frame as well as a colour, for players who can't tell red from brown
+        const line = Math.round(size * 0.09)
+        markers.fillStyle(CAPTURE, 0.6).fillRect(x, y, size, size)
+        markers.lineStyle(line, GOLD, 1)
+        markers.strokeRect(x + line / 2, y + line / 2, size - line, size - line)
+      } else {
+        const middle = [x + size / 2, y + size / 2] as const
+        markers.fillStyle(GOLD_EDGE, 1).fillCircle(...middle, size * 0.19)
+        markers.fillStyle(GOLD, 1).fillCircle(...middle, size * 0.15)
+      }
     }
   }
 

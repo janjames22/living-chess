@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { FILES, RANKS, fileAndRank, fitBoard, isLightSquare, squareAt, squareCorner } from './layout'
+import {
+  FILES,
+  RANKS,
+  feetOf,
+  fileAndRank,
+  fitBoard,
+  isLightSquare,
+  squareAt,
+  squareCorner,
+} from './layout'
 
 describe('fitBoard', () => {
   it('makes 45 px squares on a 360 px wide phone', () => {
@@ -52,6 +61,23 @@ describe('squares', () => {
     expect(squareAt(layout, -1, 200)).toBeNull()
     expect(squareAt(layout, 360, 200)).toBeNull()
     expect(squareAt(fitBoard(0, 0), 0, 0)).toBeNull()
+  })
+
+  it("puts a piece's feet in the middle of the square's bottom edge", () => {
+    const layout = fitBoard(400, 420) // 50 px squares, with 10 px above and below the board
+
+    expect(feetOf(layout, 'a1', false)).toEqual({ x: 25, y: 410 })
+    expect(feetOf(layout, 'h8', false)).toEqual({ x: 375, y: 60 })
+  })
+
+  it("raises a picked-up piece, but never so far that the top row's heads are cut off", () => {
+    const withRoom = fitBoard(400, 420)
+    expect(feetOf(withRoom, 'e2', true).y).toBe(feetOf(withRoom, 'e2', false).y - 6)
+    expect(feetOf(withRoom, 'e8', true).y).toBe(feetOf(withRoom, 'e8', false).y - 6)
+
+    const withoutRoom = fitBoard(400, 400)
+    expect(feetOf(withoutRoom, 'e2', true).y).toBe(feetOf(withoutRoom, 'e2', false).y - 6)
+    expect(feetOf(withoutRoom, 'e8', true).y).toBe(50) // a piece is one square high, so its head is at 0
   })
 
   it('colours the squares like a real board', () => {

@@ -5,6 +5,8 @@ import type { Square } from 'chess.js'
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
 export const RANKS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const
 
+const LIFT = 0.12 // how far a picked-up piece rises, in squares
+
 /** Where the board sits on the canvas, in canvas pixels. */
 export interface BoardLayout {
   /** One square's side. A whole number of pixels, so the edges stay sharp. */
@@ -39,6 +41,24 @@ export function squareCorner(
     x: layout.left + file * layout.square,
     y: layout.top + (7 - rank) * layout.square,
   }
+}
+
+/**
+ * Where a piece's feet go: the middle of the square's bottom edge, or a little
+ * higher when it is picked up.
+ */
+export function feetOf(
+  layout: BoardLayout,
+  square: Square,
+  lifted: boolean,
+): { x: number; y: number } {
+  const { file, rank } = fileAndRank(square)
+  const corner = squareCorner(layout, file, rank)
+  const lift = lifted ? Math.round(layout.square * LIFT) : 0
+  const feet = corner.y + layout.square - lift
+
+  // A piece is one square high, so with its feet any higher its head would be off the canvas
+  return { x: corner.x + layout.square / 2, y: Math.max(feet, layout.square) }
 }
 
 /** The square under a point on the canvas, or null if the point is off the board. */

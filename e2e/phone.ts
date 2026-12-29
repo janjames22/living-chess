@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { Chess, type Square } from 'chess.js'
 import {
   FILES,
@@ -11,9 +11,12 @@ import {
 
 /** What one square looks like: a small thumbnail as a list of colour values. */
 type Thumbnail = number[]
-type Photo = Map<Square, Thumbnail>
+export type Photo = Map<Square, Thumbnail>
 
 const RANKS_FROM_TOP = [...RANKS].reverse()
+
+// Two photos of the same square are the same, and the smallest mark changes it by over 3000
+const NOISE = 500
 
 /** Taps the middle of a square, as a finger would. */
 export async function tap(page: Page, square: Square): Promise<void> {
@@ -24,6 +27,32 @@ export async function tap(page: Page, square: Square): Promise<void> {
     box.x + corner.x + layout.square / 2,
     box.y + corner.y + layout.square / 2,
   )
+}
+
+/**
+ * Plays moves by tapping, and makes the same moves in `chess`. Moves are written
+ * like "e2e4", or "a7a8n" to choose a knight when the picker opens.
+ */
+export async function play(page: Page, chess: Chess, moves: string): Promise<void> {
+  const names: Record<string, string> = { q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' }
+
+  for (const move of moves.split(' ')) {
+    const from = move.slice(0, 2) as Square
+    const to = move.slice(2, 4) as Square
+    const promotion = move[4]
+
+    await tap(page, from)
+    await tap(page, to)
+    if (promotion) await page.getByRole('button', { name: names[promotion] }).click()
+    chess.move({ from, to, promotion })
+  }
+}
+
+/** Waits until the pieces on screen stand where chess.js says they do. */
+export async function expectBoard(page: Page, start: Photo, chess: Chess): Promise<void> {
+  await expect
+    .poll(async () => readPieces(await photograph(page), start))
+    .toEqual(expectedPieces(chess))
 }
 
 /** Takes a photo of the board and cuts it into 64 thumbnails. */
@@ -71,7 +100,7 @@ export async function photograph(page: Page): Promise<Photo> {
  * The starting position has no White queen or Black king on a dark square, and
  * no Black queen or White king on a light one, so it can't recognise those.
  */
-export function readPieces(photo: Photo, start: Photo): string[] {
+function readPieces(photo: Photo, start: Photo): string[] {
   const startingPieces = piecesOf(new Chess())
 
   return RANKS_FROM_TOP.map((rankName) =>
@@ -92,10 +121,17 @@ export function readPieces(photo: Photo, start: Photo): string[] {
 }
 
 /** The same kind of board, straight from chess.js. */
-export function expectedPieces(chess: Chess): string[] {
+function expectedPieces(chess: Chess): string[] {
   const pieces = piecesOf(chess)
   return RANKS_FROM_TOP.map((rankName) =>
     FILES.map((fileName) => pieces.get(`${fileName}${rankName}`) ?? '.').join(' '),
+  )
+}
+
+/** The squares that look different in two photos, from a1 to h8. */
+export function changedSquares(before: Photo, after: Photo): Square[] {
+  return [...before.keys()].filter(
+    (square) => compare(before.get(square)!, after.get(square)!) > NOISE,
   )
 }
 

@@ -1,15 +1,19 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { Chess } from 'chess.js'
 import { changedSquares, expectBoard, photograph, play, tap } from './phone'
 
 let problems: string[]
 
-test.beforeEach(async ({ page }) => {
-  problems = []
+function watch(page: Page) {
   page.on('pageerror', (error) => problems.push(error.message))
   page.on('console', (message) => {
     if (message.type() === 'error') problems.push(message.text())
   })
+}
+
+test.beforeEach(async ({ page }) => {
+  problems = []
+  watch(page)
 
   await page.goto('/')
   await expect(page.getByTestId('board')).toHaveAttribute('data-ready', 'true')
@@ -187,5 +191,44 @@ test.describe('playing', () => {
     await page.getByRole('button', { name: 'Flip: on' }).click()
     await near('White')
     await expectBoard(page, start, chess)
+  })
+
+  test('closing the app loses nothing', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    const context = page.context()
+    const taken = (app: Page, color: string) => app.getByRole('img', { name: `Taken by ${color}` })
+    const reopen = async (app: Page) => {
+      await app.close()
+      const next = await context.newPage()
+      watch(next)
+      await next.goto('/')
+      await expect(next.getByTestId('board')).toHaveAttribute('data-ready', 'true')
+      return next
+    }
+
+    // Close it right after a move, while the piece is still sliding
+    await play(page, chess, 'e2e4 d7d5 e4d5')
+    let app = await reopen(page)
+    await expect(app.getByRole('status')).toHaveText("Black's turn")
+    await expect(taken(app, 'White')).toHaveAccessibleName('Taken by White: pawn')
+    await expectBoard(app, start, chess)
+
+    // Undo still reaches the moves from before, and the Flip choice is kept
+    await app.getByRole('button', { name: 'Undo' }).click()
+    chess.undo()
+    await play(app, chess, 'f2f3 d5e4 g2g4')
+    await app.getByRole('button', { name: 'Flip: off' }).click()
+    app = await reopen(app)
+    await expect(app.getByRole('button', { name: 'Flip: on' })).toBeVisible()
+    await expect(taken(app, 'Black')).toHaveClass('tray near')
+    await expectBoard(app, start, chess)
+
+    // A new game replaces the old one
+    await app.getByRole('button', { name: 'New game' }).click()
+    await app.getByRole('dialog').getByRole('button', { name: 'New game' }).click()
+    app = await reopen(app)
+    await expect(app.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    await expectBoard(app, start, new Chess())
   })
 })

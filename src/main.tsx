@@ -2,11 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBoardSide } from './core/boardSide'
 import { createGame } from './core/game'
+import { keepGame } from './core/savedGame'
 import './index.css'
 import App from './ui/App'
 
 const game = createGame()
 const side = createBoardSide(game)
+keepGame(game, side)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,0 +1,370 @@
+# Handoff: Living Chess (working title)
+
+**Status, 29 December 2026:** milestone 0 is done, except that the owner has not yet opened the board on a real phone. The project builds and its tests pass, and an empty board fills a 360 × 640 phone-sized browser. There are no pieces and no art yet.
+**Next:** the owner opens the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone. The project goes on GitHub (see section 10). Then milestone 1 in section 9.
+
+`CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
+
+## 1. The game
+
+Chess for phones and browsers where each piece is a living character. Move a knight, and its rider gallops and leaps. Move a rook, and a stone giant stomps across the board. A capture is a short fight.
+
+| Way to play | Internet | Who plays |
+|---|---|---|
+| Online | Needed | A friend on another phone, through a room code or link. Later, a quick match with anyone |
+| With a friend | Not needed | Two people taking turns on one phone |
+| Against the bot | Not needed | One person against the computer, five levels |
+
+All three use the full rules: castling, en passant, promotion with a choice of piece, check, checkmate, stalemate, and draws by repetition, by 50 moves or by too few pieces.
+
+## 2. Decisions so far
+
+| Topic | Choice | Set by |
+|---|---|---|
+| Ways to play | Online, friend on the same phone, bot | Owner |
+| Main feature | Every piece is a character that acts out its move | Owner |
+| Art | Made with the installed `game-assets-enhancement` skill, not Higgsfield | Owner |
+| Look | Hand-painted fantasy cartoon, 2D, seen from slightly above | Proposed |
+| Armies | The same six characters in two colour sets | Proposed |
+| Screen | Portrait phone first, then desktop | Proposed |
+| Tools | React, Supabase and Capacitor, which the owner has already shipped to Google Play, plus Phaser 4 for the board | Proposed |
+| Sign-in | Play as a guest, no account needed | Proposed |
+| Chat | Six fixed emotes and no typing, so nobody has to moderate messages | Proposed |
+
+The owner can change anything marked "Proposed". Update this table when that happens.
+
+## 3. The characters
+
+There are two armies. **Dawn** plays White in cream and gold. **Dusk** plays Black in indigo and violet. Menus still say White and Black.
+
+| Piece | Character | How it moves | How it captures | Special moment |
+|---|---|---|---|---|
+| Pawn | **Pip**, an eager recruit in a helmet that is too big | Marches with quick little steps. The two-square start is a short run | Ducks in on the diagonal and jabs with his spear | Promotion: he kneels in a burst of light and stands up as the new piece |
+| Knight | **Bram**, a cheerful rider on a stubborn horse | Gallops, then makes one high leap over everyone in between | Lands so hard that the rival tumbles away | The leap itself |
+| Bishop | **Orla**, a calm hooded sage with a lantern staff | Glides along the diagonal, leaving a fading trail of light | Stops one square short and throws a bolt of light | Her lantern glows brighter on her side's turn |
+| Rook | **Dolm**, a stone giant shaped like a tower | Stomps in a straight line. Dust rises and the board shakes a little | Charges shoulder first | Castling: he walks around the king and plants his shield beside him |
+| Queen | **Vesna**, the fastest blade in the army | Dashes in any direction, leaving after-images | Makes one spinning slash as she arrives | Giving check: she points her blade at the rival king |
+| King | **Aldric**, an old king in a heavy cape | Takes one slow, careful step with the cape dragging | Gives a single bonk with his sceptre | In check, he clutches his crown. At checkmate, he kneels and puts it down |
+
+For all six:
+
+- Give each one a very different outline: small and round (Pip), a horse (Bram), tall and thin (Orla), a square block (Dolm), slim with a long blade (Vesna), a wide cape and crown (Aldric).
+- Put a small classic chess symbol on the base under each character, because new players need to see which piece is which. A setting can hide it.
+- Resting characters only breathe, with a tiny squash and stretch done in code. Only characters taking part in the move play picture frames, which keeps the phone cool.
+
+## 4. What happens when a piece moves
+
+1. **Tap a piece.** It hops up and its legal squares light up at once.
+2. **Tap a square.** chess.js checks the move. The game state and the clock change now, before any animation.
+3. **Turn.** The character faces the target. The art faces right, and code mirrors it to face left.
+4. **Travel.** It crosses in its own style, taking 350 to 900 ms depending on distance. Step through the walk frames by distance covered, not by time, so the feet do not slide.
+5. **Fight, if it is a capture.** Stop just short, wind up and strike. The rival reacts and puffs into dust, then the winner steps onto the square. Keep the whole capture under 1.8 seconds.
+6. **Land.** A small squash, a little dust, then rest.
+7. **React.** Check, checkmate, castling or promotion plays last.
+
+**Camera.** On a 360 px phone one square is 45 px, so the characters are small. In Full mode, zoom in to about 1.6× for captures, then ease back out. Skip the zoom when either clock is under 20 seconds.
+
+**Speed.** The settings are Full, Quick (half the time, no zoom) and Off (pieces slide). A tap during an animation skips to its end. If an online rival moves while an animation is running, play the queue at double speed. If the board is more than one move behind, jump to the current position.
+
+Every move, from any way to play, becomes one of these:
+
+```ts
+import type { Color, PieceSymbol, Square } from 'chess.js'
+
+interface MoveEvent {
+  san: string
+  color: Color
+  piece: PieceSymbol // a promoting pawn is still 'p'
+  from: Square
+  to: Square
+  bigPawn: boolean // the pawn's two-square first step
+  captured?: { piece: PieceSymbol; square: Square }
+  castle?: { rookFrom: Square; rookTo: Square }
+  promotion?: PieceSymbol
+  outcome: 'none' | 'check' | 'checkmate' | 'stalemate' | 'draw'
+}
+```
+
+Build it from the `Move` that chess.js returns, using `isEnPassant()`, `isKingsideCastle()`, `isQueensideCastle()` and `isBigPawn()`. The older `flags` field is deprecated.
+
+Cases that are easy to get wrong:
+
+- **En passant.** The captured pawn does not stand on `to`. It is on the `to` file and the `from` rank.
+- **Castling.** One event moves two characters.
+- **Promotion by capture.** The fight comes first, then the change.
+- **Drawing order.** Characters lower on the screen are drawn in front. A leaping knight is in front of everyone.
+
+## 5. How the code fits together
+
+```
+this phone / bot / online rival
+        -> game session (chess.js)
+        -> MoveEvent
+        -> choreographer
+        -> characters on the board
+```
+
+- **Seats.** Every game has two seats. This phone, the bot or an online rival fills each one. The board never knows which of them moved.
+- **Choreographer.** A plain function that turns a `MoveEvent` into a timed list of actions, such as "Pip runs to e4" and "dust at e4". It has no Phaser code, so tests can check it.
+- **Characters.** One interface with two versions. `PuppetCharacter` is drawn from simple shapes in code and works from milestone 2. `SpriteCharacter` uses the final art. A manifest lists which pieces have final art, so art can arrive one character at a time.
+
+```ts
+import type { Square } from 'chess.js'
+
+interface CharacterView {
+  face(direction: 'left' | 'right'): void
+  play(action: 'rest' | 'move' | 'attack' | 'hurt' | 'defeat' | 'special'): Promise<void>
+  travelTo(square: Square, ms: number): Promise<void>
+  skip(): void // jump to the end of whatever is playing
+}
+```
+
+## 6. The bot
+
+- **Library.** js-chess-engine 2.4.6 has an MIT licence and runs on the phone with no internet.
+- **Calling it.** Run it in a Web Worker so the board stays smooth. Use `ai(fen, { level, play: false, analysis: true })`. It answers in capitals, like `{ "E2": "E4" }`, and does not name a promotion piece, so always send `promotion: 'q'` to chess.js.
+- **Levels.** 1 to 5: Beginner, Easy, Medium, Hard, Expert. In 8-game test matches, each level beat the one below it.
+- **Speed.** On a server, the slowest move took about 1.1 seconds at level 4 and 2.2 seconds at level 5. A budget phone will be slower, so time it on a real phone. If level 5 takes more than 5 seconds, lower its `depth` option.
+- **Feel.** Wait 400 to 900 ms before the bot answers, so it seems to think.
+
+**Known weakness and its fix.** The bot often repeats moves when it should finish a won game. Without a fix, level 5 won only 4 of 10 easy test endings (five as White, five as Black). When the bot is 3 or more points of material ahead, rescore the moves in `analysis` like this:
+
+1. Always play a checkmate if there is one, and drop moves that cause a draw.
+2. Subtract 200 for each earlier time the resulting position appeared in the game.
+3. If the rival has only a king left, add 40 × that king's distance from the centre, and subtract 15 × the distance between the kings. Measure distance from the centre as the larger of |file − 4.5| and |rank − 4.5|, and distance between the kings in king steps.
+
+With this fix, levels 4 and 5 won all ten test endings and level 3 won eight.
+
+**Stockfish** is much stronger, but it uses the GPL-3.0 licence. Shipping it inside the app may mean sharing the app's source code. Do not add it unless the owner has checked the licence and agreed.
+
+## 7. Online play
+
+**Data.** One table, `games`: `id`, `code`, `white_id`, `black_id`, `status` (waiting, active, finished), `result`, `end_reason`, `moves` (full list, in order), `fen`, `ply`, `initial_ms`, `increment_ms`, `white_ms`, `black_ms`, `turn_started_at`, `draw_offered_by`, `created_at`, `updated_at`.
+
+**Server.** One Edge Function, `game-action`, handles create, join, move, resign, offer draw, accept draw and claim timeout. For a move, it:
+
+1. checks that the player is in this game and that it is their turn
+2. checks that `ply` is the next expected number, which blocks double taps and late messages
+3. rebuilds the game from `moves` with `npm:chess.js@1.4.0` and tries the move
+4. takes the time used off the player's clock, using server time only, then adds the increment
+5. saves the move, position and result in one update that succeeds only if `ply` has not changed
+
+**Live updates.** A database trigger calls `realtime.broadcast_changes` on the private channel `game:<id>`. Follow [Supabase's Realtime guide for AI tools](https://supabase.com/docs/guides/getting-started/ai-prompts/use-realtime). Treat each broadcast as a nudge that can be missed. Fetch the game row when connecting, reconnecting and returning to the app, then catch up from `moves`.
+
+**Safety.**
+
+- Row Level Security lets players read only their own games. Nobody can insert, update or delete from the app.
+- Joining by code goes through the server function, so nobody can list the codes.
+- Room codes have 6 letters and digits, without look-alikes such as 0 and O. They expire after 24 hours if nobody joins.
+- Guests use Supabase anonymous sign-in and get a random name such as "Brave Rook 42".
+- Turn on CAPTCHA for guest sign-in before the public launch.
+
+**Supabase plan.** The free plan allows two active projects and 200 live connections at once, which is about 100 games. It pauses a project after a week of low activity ([pricing](https://supabase.com/pricing), checked 29 December 2026). Check that a free project slot is open, and plan for a paid plan before the public launch.
+
+## 8. Art
+
+### What the skill is
+
+`game-assets-enhancement` is a set of instructions. It contains no ready-made pictures. With it, Claude writes a style guide, makes each picture through fal.ai, cuts out the background and puts it in the game.
+
+### Setup, once
+
+1. In Claude Code, type `/skills` and look for `game-assets-enhancement`. If it is missing, run this in a terminal:
+   ```bash
+   git clone https://github.com/adamlyttleapps/claude-skill-game-assets-enhancer.git ~/.claude/skills/game-assets-enhancement
+   ```
+2. Create a fal.ai account and add credit.
+3. Connect fal.ai:
+   ```bash
+   claude mcp add --transport http --scope user fal https://mcp.fal.ai/mcp-relay
+   ```
+4. In Claude Code, type `/mcp`, choose `fal`, then Authenticate, and sign in in the browser.
+
+The skill's README talks about an API key. fal.ai has replaced that with the browser sign-in ([current steps](https://fal.ai/docs/documentation/setting-up/mcp/claude-code)), so use the steps above.
+
+### How to use the skill for this game
+
+- **Follow:** style guide first, one picture per object, one approved "anchor" picture that all others match, every animation frame edited from frame 1, all frames on one canvas with the feet at the bottom, no text in pictures.
+- **Skip:** scrolling layers, hills and props that sweep past. This is a still scene: backdrop, board, characters, frame.
+- **Add: light from above.** Code mirrors the characters, so side light would jump from one side to the other.
+- **Add: one picture set for both armies.** Paint army cloth in pure magenta (#FF00FF) and use magenta nowhere else. `npm run art` swaps it for the Dawn or Dusk colours. This idea is untested, so prove it on Pip first. If the edges look wrong, make the Dusk characters as edits of the Dawn ones (65 more pictures, about $11 to $22).
+
+### Pictures and cost
+
+| Set | Pictures |
+|---|---|
+| Each of 6 characters: rest 1, move 4, attack 3, hurt 1, defeat 1 | 60 |
+| Specials: Pip kneeling, Bram leaping, Dolm's shield, Aldric in check, Aldric kneeling | 5 |
+| Scene: backdrop, board rim, light square, dark square, two corner props | 6 |
+| Effects: dust, slash, light bolt, hit spark, puff | 5 |
+| Icons: online, friend, bot, settings | 4 |
+| **Total** | **80** |
+
+On 29 December 2026, fal.ai charged $0.15 per picture and $0.016 per cut-out. All 80 cost about $13 if each works the first time, or $27 if each needs two tries. Pip alone costs about $2 to $4.
+
+If money is tight, make only rest 1, move 4, attack 1 and defeat 1 for each character. That is 42 pictures, about $7 to $14.
+
+### Order
+
+1. Write `STYLE.md`.
+2. Make Pip's resting picture. This is the anchor. **The owner approves it.**
+3. Make Pip's other 10 pictures and put him in the game on a phone. **The owner approves again.**
+4. Make the resting picture of the other five. View all six side by side at 45 px and fix any that look alike.
+5. Finish one character at a time.
+6. Make the scene, effects and icons.
+
+### Starter prompts
+
+Pip's resting picture:
+
+> Full-body game character, hand-painted cartoon with thick warm brown outlines, saturated colours and soft painterly shading. Pip, a small eager recruit: round face, helmet too big for his head, short spear held upright, stubby legs. Three-quarter view facing right, standing relaxed, both feet flat. Big simple shapes that stay readable at 45 pixels wide. Warm light from directly above. His tunic and helmet plume are pure magenta (#FF00FF), and nothing else is magenta. Plain solid white background, whole body in frame, no text, no ground, no cast shadow.
+
+One of his walking frames, as an edit of the first walking frame:
+
+> Keep the character absolutely identical: same face, helmet, spear, colours, size and position on the canvas. Only redraw the legs. This is the passing frame of a march: both feet under the body, near knee lifted.
+
+### Files
+
+Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip/move-1.png`, about 512 px on the long edge. `npm run art` trims and recolours them, shrinks them to 256 px and packs them into `public/art/`. It will need the `sharp` package.
+
+## 9. Build order
+
+### Milestone 0: Setup
+
+- [x] Check that `node -v` says 24 or newer.
+- [x] Create the project here without touching the two markdown files:
+  ```bash
+  npm create vite@latest .scaffold -- --template react-ts --no-interactive
+  cp -r .scaffold/. . && rm -rf .scaffold
+  npm install phaser chess.js js-chess-engine @supabase/supabase-js zustand
+  npm install -D vitest @playwright/test vite-plugin-pwa
+  npx playwright install chromium
+  ```
+- [x] In `package.json`, change the name to `living-chess` and add the scripts `"test": "vitest run"` and `"e2e": "playwright test"`.
+- [x] Start a git repository. Keep keys in `.env.local`, which the template already keeps out of git.
+
+**Done when** an empty board opens on a phone through `npm run dev -- --host`, and test, lint and build pass.
+
+### Milestone 1: Chess on one phone
+
+- [ ] Full rules for two people taking turns, with simple characters that slide
+- [ ] Legal-square highlights, promotion picker, captured tray, undo, new game, result screen
+- [ ] Choice to flip the board after each turn
+- [ ] The game is saved, so closing the app loses nothing
+
+**Done when** two people finish a whole game on one phone. Tests cover castling on both sides, en passant for both colours, promotion, stalemate and all three kinds of draw.
+
+### Milestone 2: The characters act
+
+- [ ] `PuppetCharacter` for all six pieces
+- [ ] The choreographer, with every move in section 3
+- [ ] Capture zoom, tap to skip, and the Full, Quick and Off settings
+
+**Done when** each piece clearly moves in its own way at phone size, and skipping always leaves the same board.
+
+### Milestone 3: Bot and offline
+
+- [ ] Five levels, with the ending fix from section 6
+- [ ] Browser version installs and opens with no internet
+
+**Done when**, in airplane mode, the app opens and a full bot game can be finished at every level without the animation freezing.
+
+### Milestone 4: Online with a friend
+
+- [ ] Guest sign-in, room code and link, live moves, resign and draw offers
+- [ ] Reopening the app returns to the game
+
+**Done when** two phones on different networks finish a game. The server refuses an illegal move, an out-of-turn move and a repeated move sent straight to it.
+
+### Milestone 5: Final art
+
+It can start any time after milestone 2, once fal.ai is connected.
+
+- [ ] The six art steps in section 8, with both approvals
+
+**Done when** someone who has never seen the game can name all six pieces at 45 px.
+
+### Milestone 6: Clocks and quick match
+
+- [ ] Chess clocks, emotes and reconnecting
+- [ ] Quick match with a stranger
+
+**Done when** a player who leaves loses on time, and both phones always show the same result.
+
+### Milestone 7: Android
+
+- [ ] Capacitor build, app icon, sound, store page
+- [ ] Data deletion, reusing the approach from the owner's earlier Play Store app
+
+**Done when** testers can install it from Google Play closed testing.
+
+## 10. Traps already found
+
+These came up while testing the tools in a throwaway project on 29 December 2026.
+
+| Trap | What to do |
+|---|---|
+| On Node 22, npm installs js-chess-engine 1.0.2 from 2021 without an error | Use Node 24 or newer. `npm ls js-chess-engine` should show 2.x |
+| `npm create vite` stops in a folder that has files, and its `--overwrite` option deletes them | Use the `.scaffold` steps in milestone 0 |
+| chess.js throws an error on an illegal move | Wrap `move()` in try/catch |
+| A FEN position forgets earlier moves, so repetition draws are missed | Save the full move list and replay it |
+| The offline plugin skips all pictures by default | Use the settings below |
+| In development, React starts the Phaser game twice | Harmless. To start it once, create the game inside a `setTimeout` that the effect's cleanup cancels |
+| The first `npm run dev` reloads the page once by itself | Normal, not a bug |
+
+Offline settings for `vite.config.ts`. With these, the test page reloaded with the server switched off:
+
+```ts
+VitePWA({
+  registerType: 'autoUpdate',
+  workbox: {
+    globPatterns: ['**/*.{js,css,html,svg,png,webp,json,mp3,ogg,woff2}'],
+    maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+  },
+})
+```
+
+These came up on 29 December 2026 during milestone 0. The last four happen only in Claude's cloud sessions, where the project was started.
+
+| Trap | What to do |
+|---|---|
+| Board positions are in canvas pixels, which are device pixels: one 45 px square is 135 canvas pixels on a 3× phone | `src/board/startBoard.ts` draws at the screen's full density, because Phaser 4 has no resolution setting and its RESIZE mode looks soft on phones. Take every size from `fitBoard()` in `src/board/layout.ts`, never a fixed number |
+| The build warns that its JavaScript file is over 500 kB | Expected: Phaser is most of the 1.8 MB (480 kB compressed). It is a warning, not an error |
+| `npm audit` reports 4 moderate problems in glob and minimatch | They sit inside vite-plugin-pwa's build tools, which run only on the developer's computer. `npm audit fix --force` would downgrade vite-plugin-pwa to 1.1.0, so don't. Check again when the plugin updates |
+| A cloud session has Node 22 | Download the Node 24 Linux x64 build from nodejs.org, unpack it and put its `bin` folder first on the PATH before `npm install`. Check with `node -v` |
+| In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
+| A cloud session's files are lost when its computer is recycled | Push to GitHub before stopping. The project had no GitHub repository yet on 29 December |
+| A phone can't reach a dev server that runs in a cloud session | Update the owner's [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) (artifact `729fa79d-9d82-41de-bc32-1ecec27171a2`). Every file in it must be read before it goes up, and the full 1.8 MB build is too big to read. So build only the project's own code, unminified, and load Phaser 4.3.0 from `https://cdn.jsdelivr.net/npm/phaser@4.3.0/dist/phaser.esm.min.js` through an import map. The preview needs internet; the real app does not |
+
+## 11. Questions for the owner
+
+| Question | Needed before | If there is no answer |
+|---|---|---|
+| Is the fantasy cartoon cast right, or another theme? | The first picture in milestone 5 | Use section 3 |
+| How much can the art cost? | Milestone 5 | Stop after Pip and ask |
+| Should strangers be able to play each other? | Milestone 6 | Yes, through quick match |
+| What is the game's final name? | Milestone 7 | Keep the working title |
+| Should two nearby phones connect without internet? | Any time | No, not in version 1 |
+
+## 12. First message for Claude Code
+
+Put `CLAUDE.md` and `HANDOFF.md` in an empty folder, open Claude Code there and paste this:
+
+```
+Read CLAUDE.md and HANDOFF.md. Do milestone 0 only. Then show me how to open it on my phone, and stop.
+```
+
+For each later session:
+
+```
+Read HANDOFF.md, tell me where we are in two sentences, then continue with the next unchecked item.
+```
+
+## 13. Session log
+
+Add the newest line at the top.
+
+| Date | What was done | Next |
+|---|---|---|
+| 29 Dec 2026 | Milestone 0 in a cloud session: Node 24, the project (Vite 8, React 19, TypeScript 7, Phaser 4.3, chess.js 1.4, js-chess-engine 2.4.6) and git. An empty board fills a 360 px phone with 45 px squares. Layout tests and a phone-sized browser test pass. Made a private preview page so the owner can see the board on a phone | Owner checks the preview on a phone. Put the project on GitHub. Milestone 1 |
+| 29 Dec 2026 | Wrote the plan. Tested the rules, bot, board and offline tools in a throwaway project | Milestone 0 |

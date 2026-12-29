@@ -2,7 +2,7 @@ import type { PieceSymbol, Square } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { createGame } from '../core/game'
 import type { MoveEvent } from '../core/moveEvent'
-import { choreograph, lengthOf, sceneMs, slideScene, travelMs, type Cue } from './choreographer'
+import { choreograph, lengthOf, sceneFor, sceneMs, slideScene, travelMs, type Cue } from './choreographer'
 
 /** Plays moves like "e2e4" or "b7a8q" and gives the scene of the last one. */
 function sceneOf(moves: string, startFen?: string) {
@@ -90,6 +90,33 @@ describe('a capture', () => {
   })
 })
 
+describe('the speed', () => {
+  const fight = () => sceneOf('e2e4 d7d5 e4d5')
+
+  it('Quick is the same scene in half the time, without the close-up', () => {
+    const { event, king, cues } = fight()
+    const quick = sceneFor(event, king, 'quick')
+    expect(doing(quick, 'zoom')).toEqual([])
+    expect(quick).toHaveLength(cues.length - 2)
+    expect(playing(quick, 'defeat')[0].at).toBe(playing(cues, 'defeat')[0].at / 2)
+    expect(sceneMs(event, 'quick')).toBeLessThanOrEqual(sceneMs(event, 'full') / 2)
+  })
+
+  it('Off only slides', () => {
+    const { event, king } = fight()
+    expect(sceneFor(event, king, 'off').map((cue) => cue.do)).toEqual(['slide'])
+    expect(sceneMs(event, 'off')).toBe(250)
+  })
+
+  it.each(['full', 'quick', 'off'] as const)('taking back is always a slide: %s', (speed) => {
+    const { event, king } = fight()
+    expect(sceneFor(event, king, speed, true)).toEqual([
+      expect.objectContaining({ do: 'slide', to: 'e4' }),
+    ])
+    expect(sceneMs(event, speed, true)).toBe(250)
+  })
+})
+
 describe('special moments', () => {
   it.each([
     ['e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1', 'g1', 'f1'],
@@ -128,7 +155,8 @@ describe('special moments', () => {
   })
 })
 
-it('gives every move in 40 random games a scene that adds up', () => {
+// Working out the legal moves of thousands of positions takes a few seconds
+it('gives every move in 40 random games a scene that adds up', { timeout: 30_000 }, () => {
   let seed = 7
   const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below
   const seen = { captures: 0, castles: 0, promotions: 0, checks: 0 }
@@ -164,8 +192,8 @@ it('gives every move in 40 random games a scene that adds up', () => {
 function check(event: MoveEvent, cues: Cue[]): void {
   // In order, at sensible times, and as long as the rest of the app thinks
   expect(cues.map(({ at }) => at)).toEqual(cues.map(({ at }) => at).sort((a, b) => a - b))
-  for (const { at, ms } of cues) expect(at >= 0 && ms >= 0 && Number.isFinite(at + ms)).toBe(true)
-  expect(lengthOf(cues)).toBe(sceneMs(event))
+  expect(cues.filter(({ at, ms }) => !(at >= 0 && ms >= 0 && Number.isFinite(at + ms)))).toEqual([])
+  expect(lengthOf(cues)).toBe(sceneMs(event, 'full'))
 
   // Everyone who travels ends where chess.js put them
   const last = (who: string) => doing(cues, 'travel').filter((cue) => cue.who === who).at(-1)
@@ -175,6 +203,16 @@ function check(event: MoveEvent, cues: Cue[]): void {
   expect(playing(cues, 'defeat')).toHaveLength(event.captured ? 1 : 0)
   const landed = playing(cues, 'land')[0]
   if (event.captured) expect(landed.at + landed.ms, event.san).toBeLessThan(1800)
+
+  // The camera moves in for a fight only, and is out again before anything else happens
+  const zooms = doing(cues, 'zoom')
+  expect(zooms.map(({ on }) => on)).toEqual(event.captured ? [event.captured.square, null] : [])
+  if (event.captured) {
+    const [near, away] = zooms
+    expect(near.at).toBeGreaterThanOrEqual(0)
+    expect(near.at + near.ms).toBeLessThanOrEqual(away.at)
+    expect(away.at + away.ms, event.san).toBeLessThan(1800)
+  }
 
   // Nobody starts something new before the last thing has ended
   for (const who of ['mover', 'rook', 'rival', 'king']) {

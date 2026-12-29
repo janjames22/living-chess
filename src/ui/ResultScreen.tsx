@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
-import { sceneMs } from '../board/choreographer'
 import type { Game, Result } from '../core/game'
+import type { Stage } from '../core/stage'
 import { Dialog } from './Dialog'
 import { PieceIcon } from './PieceIcon'
 import { resultText } from './statusText'
@@ -9,17 +9,17 @@ import { resultText } from './statusText'
 const PAUSE_MS = 700 // time to look at the board once the last move has ended
 
 /** Shows how the game ended, once the last move has landed. */
-export function ResultScreen({ game }: { game: Game }) {
-  const { result, turn, events, restart } = useStore(game)
+export function ResultScreen({ game, stage }: { game: Game; stage: Stage }) {
+  const { result, turn, restart } = useStore(game)
+  const acting = useStore(stage, (state) => state.acting)
   const [opened, setOpened] = useState<Result | null>(null)
 
   useEffect(() => {
-    if (!result) return
+    if (!result || acting) return
 
-    const wait = sceneMs(events[events.length - 1]) + PAUSE_MS
-    const timer = window.setTimeout(() => setOpened(result), wait)
+    const timer = window.setTimeout(() => setOpened(result), PAUSE_MS)
     return () => window.clearTimeout(timer)
-  }, [result, events])
+  }, [result, acting])
 
   // Also closes at once when a new game starts or the last move is taken back
   if (!result || opened !== result) return null

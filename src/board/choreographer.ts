@@ -2,6 +2,7 @@
 // Phaser in it, so tests can check every scene. BoardPieces plays the cues.
 import type { PieceSymbol, Square } from 'chess.js'
 import type { MoveEvent } from '../core/moveEvent'
+import type { Speed } from '../core/stage'
 import type { Action } from './CharacterView'
 import { fileAndRank } from './layout'
 import { ACTION_MS, wayCovered } from './poses'
@@ -35,11 +36,13 @@ type Deed =
   | { do: 'become'; type: PieceSymbol }
   | { do: 'bolt'; from: Role; to: Role }
   | { do: 'effect'; effect: Effect; on: Role }
+  /** The camera moves in on a square, or back out to the whole board. */
+  | { do: 'zoom'; on: Square | null }
 
 /** Something that starts `at` and lasts `ms`, both in milliseconds. */
 export type Cue = Deed & { at: number; ms: number }
 
-/** Taking a move back is a plain, quick slide. So is every move when the phone reduces motion. */
+/** Taking a move back is a plain, quick slide. So is every move when animations are off. */
 export const SLIDE_MS = 250
 
 const SHORTEST_MS = 350
@@ -49,6 +52,8 @@ const HIT_MS = 200 // from the start of an attack to the moment it lands
 const BOLT_MS = 140
 const STEP_IN_MS = 180 // the winner steps onto the square
 const LAND_MS = ACTION_MS.land
+const ZOOM_IN_MS = 350
+const ZOOM_OUT_MS = 300
 
 /** How far from its rival a character stops to strike, in squares. */
 const REACH: Record<PieceSymbol, number> = { p: 0.7, n: 0, b: 1, r: 0.75, q: 0.7, k: 0.65 }
@@ -66,9 +71,20 @@ export function lengthOf(cues: Cue[]): number {
   return Math.max(0, ...cues.map(({ at, ms }) => at + ms))
 }
 
-/** How long the board takes to act out a move. */
-export function sceneMs(event: MoveEvent): number {
-  return lengthOf(choreograph(event, event.to)) // where the king stands changes no times
+/** How long the board takes to act out a move, or to take it back. */
+export function sceneMs(event: MoveEvent, speed: Speed, back = false): number {
+  return lengthOf(sceneFor(event, event.to, speed, back)) // where the king stands changes no times
+}
+
+/** The scene for a move, or for taking it back, at the player's speed. */
+export function sceneFor(event: MoveEvent, king: Square, speed: Speed, back = false): Cue[] {
+  if (back || speed === 'off') return slideScene(event, back)
+
+  const scene = choreograph(event, king)
+  if (speed === 'full') return scene
+  return scene
+    .filter((cue) => cue.do !== 'zoom')
+    .map((cue) => ({ ...cue, at: cue.at / 2, ms: cue.ms / 2 }))
 }
 
 /**
@@ -117,7 +133,9 @@ function fight({ piece, from, to }: MoveEvent, rivalOn: Square, add: Add): numbe
     const arrival = travel('mover', piece, from, to, 0, 0, add)
     fall(arrival - 40, add)
     add(arrival, 120, { do: 'effect', effect: 'shake', on: 'mover' })
-    return land('mover', piece, arrival, add)
+    const landed = land('mover', piece, arrival, add)
+    closeUp(rivalOn, arrival, landed, add)
+    return landed
   }
 
   // En passant: the rival stands right beside the pawn, so he strikes first and walks after
@@ -137,12 +155,20 @@ function fight({ piece, from, to }: MoveEvent, rivalOn: Square, add: Add): numbe
   fall(hit, add)
 
   const struck = ready + ACTION_MS.attack
+  closeUp(rivalOn, ready || HIT_MS, struck, add)
   if (enPassant) {
     add(struck, 0, { do: 'face', who: 'mover', toward: to })
     return land('mover', piece, travel('mover', piece, from, to, 0, struck, add), add)
   }
   add(struck, STEP_IN_MS, { do: 'travel', who: 'mover', to, short: 0, around: false })
   return land('mover', piece, struck + STEP_IN_MS, add)
+}
+
+/** Moves the camera in just before the blow, and out again while the winner steps in. */
+function closeUp(on: Square, near: number, over: number, add: Add): void {
+  const ms = Math.min(ZOOM_IN_MS, near)
+  add(near - ms, ms, { do: 'zoom', on })
+  add(over, ZOOM_OUT_MS, { do: 'zoom', on: null })
 }
 
 /** The rival tumbles over and vanishes in a puff of dust. */

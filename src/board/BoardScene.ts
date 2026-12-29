@@ -2,6 +2,7 @@ import type { Square } from 'chess.js'
 import Phaser from 'phaser'
 import type { BoardSide } from '../core/boardSide'
 import type { Game } from '../core/game'
+import type { Stage } from '../core/stage'
 import { BoardPieces } from './BoardPieces'
 import {
   FILES,
@@ -32,6 +33,7 @@ export const BOARD_DRAWN = 'board-drawn'
 export class BoardScene extends Phaser.Scene {
   private readonly session: Game
   private readonly side: BoardSide
+  private readonly stage: Stage
   private layout: BoardLayout = fitBoard(0, 0)
   private squares!: Phaser.GameObjects.Graphics
   private markers!: Phaser.GameObjects.Graphics
@@ -39,10 +41,11 @@ export class BoardScene extends Phaser.Scene {
   private rankLabels: Phaser.GameObjects.Text[] = []
   private pieces!: BoardPieces
 
-  constructor(session: Game, side: BoardSide) {
+  constructor(session: Game, side: BoardSide, stage: Stage) {
     super('Board')
     this.session = session
     this.side = side
+    this.stage = stage
   }
 
   create(): void {
@@ -52,7 +55,7 @@ export class BoardScene extends Phaser.Scene {
     this.fileLabels = FILES.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
     this.rankLabels = RANKS.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
 
-    this.pieces = new BoardPieces(this, this.session.getState())
+    this.pieces = new BoardPieces(this, this.session.getState(), () => this.stage.getState().speed)
     this.drawBoard()
 
     this.listenForTaps()
@@ -93,7 +96,12 @@ export class BoardScene extends Phaser.Scene {
     })
   }
 
-  /** A tap is a press and a release in one place. A swipe across the board does nothing. */
+  /**
+   * A tap is a press and a release in one place. A swipe across the board does nothing.
+   *
+   * A tap during a scene skips to its end, and still counts as a tap on the
+   * square under the finger. So a scene never costs a fast player a tap.
+   */
   private listenForTaps(): void {
     let pressed: Square | null = null
 
@@ -105,7 +113,8 @@ export class BoardScene extends Phaser.Scene {
       // Fingers slip a little, so half a square is still a tap. The phone cancels
       // a touch that turns into one of its own gestures, such as "back"
       const isTap = !pointer.wasCanceled && pointer.getDistance() < this.layout.square / 2
-      if (pressed && isTap) this.session.getState().tap(pressed)
+      if (isTap && this.pieces.skip()) this.stage.getState().end()
+      if (isTap && pressed) this.session.getState().tap(pressed)
       pressed = null
     })
   }

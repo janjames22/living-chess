@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 29 December 2026:** milestone 2 is under way. The six characters are drawn from moving parts, breathe while they rest, and act out every move: they cross the board in their own way, stop short to fight, castle around each other, kneel for a promotion, and react to check and checkmate. Two people can play a whole game on one phone by tapping, under the full rules. Legal squares light up, a pawn becomes the piece the player picks, and there are trays for taken pieces, Undo, New game and a result screen. A Flip button, off at first, turns the board to whoever plays next. The game and the Flip choice are saved on the phone after every change, so closing the app loses nothing. The capture zoom, tap to skip and the speed settings are still to come. The owner has not yet played a whole game on a real phone, which milestone 1 also waits for.
-**Next:** the third item of milestone 2, the capture zoom, tap to skip and the speed settings, in section 9. The owner still has to play a whole game with two people in the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone.
+**Status, 29 December 2026:** milestone 2 is built. The six characters are drawn from moving parts, breathe while they rest, and act out every move: they cross the board in their own way, stop short to fight, castle around each other, kneel for a promotion, and react to check and checkmate. The camera moves in on every capture, a tap skips to the end of a scene, and the Settings button sets the animations to Full, Quick or Off. Two people can play a whole game on one phone by tapping, under the full rules. Legal squares light up, a pawn becomes the piece the player picks, and there are trays for taken pieces, Undo, New game and a result screen. A Flip button, off at first, turns the board to whoever plays next. The game, the Flip choice and the speed are saved on the phone after every change, so closing the app loses nothing. The owner has not yet played a whole game on a real phone, which milestone 1 also waits for.
+**Next:** the first item of milestone 3, the bot, in section 9. The owner still has to play a whole game with two people in the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -114,7 +114,7 @@ import type { Square } from 'chess.js'
 
 interface CharacterView {
   face(direction: 'left' | 'right'): void
-  play(action: 'rest' | 'move' | 'attack' | 'hurt' | 'defeat' | 'special' | 'land' | 'rise' | 'yield'): Promise<void>
+  play(action: 'rest' | 'move' | 'attack' | 'hurt' | 'defeat' | 'special' | 'land' | 'rise' | 'yield', ms?: number): Promise<void>
   travelTo(square: Square, ms: number, route?: { short?: number; bend?: number }): Promise<void>
   skip(): void // jump to the end of whatever is playing
 }
@@ -259,7 +259,7 @@ Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip
 
 - [x] `PuppetCharacter` for all six pieces
 - [x] The choreographer, with every move in section 3
-- [ ] Capture zoom, tap to skip, and the Full, Quick and Off settings
+- [x] Capture zoom, tap to skip, and the Full, Quick and Off settings
 
 **Done when** each piece clearly moves in its own way at phone size, and skipping always leaves the same board.
 
@@ -338,7 +338,9 @@ These came up on 29 December 2026 during milestones 0 and 1. The last four happe
 | Anything drawn above the canvas is cut off, and the canvas ends a quarter of a square above the board. On a sideways phone it ends at the board's edge | `feetOf()` in `src/board/layout.ts` keeps a picked-up piece inside. `PuppetCharacter` limits a hop or a leap the same way, so a knight near the top row jumps lower |
 | In development, React opens each window, closes it and opens it again. The browser reports the closing late, so a window that listened for `close` would shut at once | `src/ui/Dialog.tsx` listens for `cancel` instead, which Escape and the phone's back button send |
 | Files and ranks are not screen positions once the board is flipped | Go through `squareCorner()`, `cellOf()` and `squareAt()` in `src/board/layout.ts`, also for drawing order. `src/core/boardSide.ts` decides who sits at the bottom, a moment after a move has ended |
-| The board turning and the result window wait for a move to end, but they live outside the board | Both ask `sceneMs()` in `src/board/choreographer.ts`. When Quick and Off arrive, it must know the speed too |
+| The board turning and the result window wait for a move to end, but they live outside the board | Both wait until `acting` is false in `src/core/stage.ts`, which gets its times from `sceneMs()` in `src/board/choreographer.ts`. A skipped scene ends it early. The game itself never waits for it |
+| During a close-up, squares are not where they usually are on the screen | Turn a touch into a square with `cameras.main.getWorldPoint()`, as `BoardScene` does. In browser tests, `play()` in `e2e/phone.ts` first skips the scene |
+| The phone's reduced-motion setting wins over the player's choice | Ask the stage for `speed`, never for `choice` and never `matchMedia` directly |
 | Resting characters breathe, so two photos of the same board differ | In browser tests that compare photos exactly, call `holdStill()` from `e2e/phone.ts` first |
 | A king who is mated stays on his knees, also after a reload | He takes that pose from the position (`dress()` in `src/board/BoardPieces.ts`), never from the scene, so skipping a scene can't lose it |
 | A misspelt part name in `src/board/poses.ts` moves nothing and gives no error | `src/board/poses.test.ts` checks every name against `src/board/pieceArt.ts` |
@@ -379,6 +381,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 29 Dec 2026 | Milestone 2, last item. `src/core/stage.ts` knows the speed and whether a scene is still playing, and the board, the turning and the result window all follow it. The camera (`src/board/BoardCamera.ts`) moves in to 1.6× just before a blow and out again while the winner steps in, so captures stay under 1.8 seconds. A tap skips to the end and still counts as a tap. Settings holds Full, Quick and Off, saved on the phone. The double speed for a queue of online moves waits for milestone 4, and leaving out the zoom when a clock is low waits for milestone 6. Unit tests cover the stage, the speeds and the zoom, and browser tests skip a scene at four moments, tap inside a close-up and change the speed | Milestone 3, first item: the bot |
 | 29 Dec 2026 | Milestone 2, second item. `choreograph()` turns a `MoveEvent` into a list of timed cues with no Phaser code, and `BoardPieces` plays them. Fights stop short, strike and step in, all under 1.8 seconds. Orla leaves a trail and throws a bolt, Vesna leaves after-images, Dolm shakes the board, and Bram lands on his rival. Castling, promotion, check and checkmate have their own scenes, and Orla's lantern glows on her side's turn. Tests check the scenes of 40 random games, and a browser test cuts a scene short at four moments and compares the board | Milestone 2, third item: capture zoom, tap to skip, and Full, Quick and Off |
 | 29 Dec 2026 | Milestone 2, first item. Pip, Bram, Orla, Dolm, Vesna and Aldric replace the simple pieces, also in the trays and windows, each with a small chess symbol on the base. `PuppetCharacter` turns their parts around joints, `poses.ts` holds every pose as plain maths, and all parts share one texture. Pawns march, knights gallop and leap, bishops glide, rooks stomp, queens dash and kings step slowly. `hurt` and `special` are ready but nothing plays them yet. Phones set to reduce motion keep the plain slide | Milestone 2, second item: the choreographer |
 | 29 Dec 2026 | Milestone 1, last item. The game and the Flip choice are saved after every change, as a list of moves, and played again when the app opens, before the board starts. So undo and draws by repetition still reach back past a restart. A damaged save gives back the moves it can, and a phone that refuses to store anything can still play. A browser test closes and reopens the app three times | The owner plays a whole game on a phone. Then milestone 2: The characters act |

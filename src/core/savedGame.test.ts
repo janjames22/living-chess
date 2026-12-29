@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createBoardSide } from './boardSide'
 import { createGame } from './game'
 import { keepGame } from './savedGame'
+import { createStage } from './stage'
 
 /** A phone's storage. It outlives the app. */
 function createStorage(text?: string) {
@@ -16,7 +17,7 @@ function createStorage(text?: string) {
 
 function openApp(storage: Storage | (() => Storage)) {
   const game = createGame()
-  const side = createBoardSide(game, () => 0)
+  const side = createBoardSide(game, createStage(game, () => 0))
   keepGame(game, side, typeof storage === 'function' ? storage : () => storage)
   const play = (moves: string) => {
     for (const move of moves.split(' ')) {

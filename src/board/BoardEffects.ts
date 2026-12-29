@@ -105,13 +105,8 @@ export class BoardEffects {
     this.vanish(flash, ms, { scale: 1.3 })
   }
 
-  shake(ms: number): void {
-    this.scene.cameras.main.shake(ms, 0.004)
-  }
-
   /** Removes everything at once. */
   clear(): void {
-    this.scene.cameras.main?.resetFX()
     this.scene.tweens.killTweensOf(this.things.getChildren())
     this.things.clear(true, true)
   }

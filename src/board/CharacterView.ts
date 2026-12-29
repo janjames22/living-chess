@@ -21,8 +21,8 @@ export interface Route {
 /** One character on the board, whether it is drawn in code or painted. */
 export interface CharacterView {
   face(direction: 'left' | 'right'): void
-  /** Ends when the action does, also when it is skipped. */
-  play(action: Action): Promise<void>
+  /** Ends when the action does, also when it is skipped. Without `ms` it takes its usual time. */
+  play(action: Action, ms?: number): Promise<void>
   /** Crosses the board in the character's own way. */
   travelTo(square: Square, ms: number, route?: Route): Promise<void>
   /** Jumps to the end of whatever is playing. */

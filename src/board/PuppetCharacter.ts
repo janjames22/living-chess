@@ -92,12 +92,12 @@ export class PuppetCharacter implements CharacterView {
     this.apply(this.pose)
   }
 
-  play(action: Action): Promise<void> {
+  play(action: Action, ms?: number): Promise<void> {
     if (action === 'rest' || action === 'move') {
       this.skip()
       return Promise.resolve()
     }
-    return this.run(ACTION_MS[action], (t) => this.apply(actionPose(this.type, action, t)))
+    return this.run(ms ?? ACTION_MS[action], (t) => this.apply(actionPose(this.type, action, t)))
   }
 
   travelTo(square: Square, ms: number, { short = 0, bend = 0 }: Route = {}): Promise<void> {

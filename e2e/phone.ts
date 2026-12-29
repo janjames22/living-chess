@@ -41,11 +41,24 @@ export async function play(page: Page, chess: Chess, moves: string): Promise<voi
     const to = move.slice(2, 4) as Square
     const promotion = move[4]
 
+    await skipScene(page)
     await tap(page, from)
     await tap(page, to)
     if (promotion) await page.getByRole('button', { name: names[promotion] }).click()
     chess.move({ from, to, promotion })
   }
+}
+
+/** Taps the dark edge above the board if a scene is playing, which skips to its end. */
+export async function skipScene(page: Page): Promise<void> {
+  const board = page.getByTestId('board')
+  if ((await board.getAttribute('data-acting')) === 'false') return
+
+  const { box } = await findBoard(page)
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + 3)
+  await expect(board).toHaveAttribute('data-acting', 'false', { timeout: 300 })
+  // Phaser reads the next tap with the camera it last drew with
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 }
 
 /** Sets the phone to reduce motion, so two photos of the same board are the same. */

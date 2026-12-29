@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PAUSE_MS, createBoardSide } from './boardSide'
 import { createGame } from './game'
+import { createStage } from './stage'
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 function setUp(flips: boolean) {
   const game = createGame()
-  const side = createBoardSide(game, (event) => (event.captured ? 900 : 400))
+  const stage = createStage(game, (event) => (event.captured ? 900 : 400))
+  const side = createBoardSide(game, stage)
   side.getState().setFlips(flips)
   const { play, undo, restart } = game.getState()
-  return { side, play, undo, restart, bottom: () => side.getState().bottom }
+  return { side, stage, play, undo, restart, bottom: () => side.getState().bottom }
 }
 const settle = () => vi.advanceTimersByTime(2000)
 
@@ -33,6 +35,17 @@ describe('the side at the bottom', () => {
     undo()
     settle()
     expect(bottom()).toBe('w')
+  })
+
+  it('turns soon after a scene is skipped', () => {
+    const { stage, play, bottom } = setUp(true)
+    play('e2', 'e4')
+    vi.advanceTimersByTime(50)
+    stage.getState().end()
+    vi.advanceTimersByTime(PAUSE_MS - 1)
+    expect(bottom()).toBe('w')
+    vi.advanceTimersByTime(1)
+    expect(bottom()).toBe('b')
   })
 
   it('stays put when the answer comes before the board turned', () => {

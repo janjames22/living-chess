@@ -2,9 +2,11 @@ import type { Color, PieceSymbol, Square } from 'chess.js'
 import Phaser from 'phaser'
 import type { GameState, PlacedPiece } from '../core/game'
 import type { MoveEvent } from '../core/moveEvent'
+import type { Speed } from '../core/stage'
+import { BoardCamera } from './BoardCamera'
 import { BoardEffects } from './BoardEffects'
 import { drawCharacterTexture } from './characterTextures'
-import { choreograph, lengthOf, slideScene, type Cue, type Effect, type Role } from './choreographer'
+import { lengthOf, sceneFor, type Cue, type Effect, type Role } from './choreographer'
 import { feetOf, feetWhileTurning, fitBoard, type BoardLayout } from './layout'
 import { PuppetCharacter } from './PuppetCharacter'
 
@@ -31,7 +33,8 @@ type Cast = Partial<Record<Role, PuppetCharacter>> & { mover: PuppetCharacter; m
 export class BoardPieces {
   private readonly scene: Phaser.Scene
   private readonly effects: BoardEffects
-  private readonly stillness = window.matchMedia('(prefers-reduced-motion: reduce)')
+  private readonly camera: BoardCamera
+  private readonly speed: () => Speed
   private layout: BoardLayout = fitBoard(0, 0)
   /** The position once everything has stopped moving. */
   private position: Position
@@ -42,10 +45,13 @@ export class BoardPieces {
   private scenePlaying: Phaser.Tweens.Tween | null = null
   private turning: Phaser.Tweens.Tween | null = null
 
-  constructor(scene: Phaser.Scene, position: Position) {
+  /** `speed` is asked for at the start of every scene. */
+  constructor(scene: Phaser.Scene, position: Position, speed: () => Speed) {
     this.scene = scene
     this.position = position
+    this.speed = speed
     this.effects = new BoardEffects(scene)
+    this.camera = new BoardCamera(scene)
   }
 
   /** Draws the characters at a new size. Nothing shows until this has been called once. */
@@ -58,9 +64,16 @@ export class BoardPieces {
     this.showPosition()
   }
 
-  /** Keeps the resting characters alive, unless the phone is set to reduce motion. Runs on every frame. */
+  /** Jumps to the end of whatever is playing. False if everything was still. */
+  skip(): boolean {
+    if (!this.scenePlaying && !this.turning) return false
+    this.finish()
+    return true
+  }
+
+  /** Keeps the resting characters alive, unless animations are off. Runs on every frame. */
   breathe(time: number): void {
-    const still = this.stillness.matches
+    const still = this.speed() === 'off'
     for (const character of this.characters.values()) character.breathe(time, still)
   }
 
@@ -68,7 +81,7 @@ export class BoardPieces {
   turn(layout: BoardLayout): void {
     this.layout = layout
     this.finish()
-    if (this.stillness.matches) return
+    if (this.speed() === 'off') return
 
     const walk = (progress: number) => {
       for (const [square, character] of this.characters) {
@@ -91,7 +104,7 @@ export class BoardPieces {
   lift(square: Square | null): void {
     const before = this.lifted
     this.lifted = square
-    const still = this.stillness.matches
+    const still = this.speed() === 'off'
     if (before && before !== square) this.characters.get(before)?.raise(0, still)
     if (square) this.characters.get(square)?.raise(this.liftOf(square), still)
   }
@@ -110,14 +123,9 @@ export class BoardPieces {
 
     const { from, to, castle, captured, color } = event
     const cast = this.cast(from, to, castle && { from: castle.rookFrom, to: castle.rookTo }, captured?.square)
-    if (this.stillness.matches) {
-      this.perform(slideScene(event, false), cast)
-      return
-    }
-
     const king = position.pieces.find((piece) => piece.type === 'k' && piece.color !== color)
     cast.king = king && this.characters.get(king.square)
-    this.perform(choreograph(event, king?.square ?? to), cast)
+    this.perform(sceneFor(event, king?.square ?? to, this.speed()), cast)
   }
 
   /** Slides the characters of a move back, after it has been taken back. */
@@ -136,7 +144,7 @@ export class BoardPieces {
       const rival = color === 'w' ? 'b' : 'w'
       this.place({ square: captured.square, type: captured.piece, color: rival })
     }
-    this.perform(slideScene(event, true), cast)
+    this.perform(sceneFor(event, to, this.speed(), true), cast)
   }
 
   /** Books the characters of a move on their new squares, and gives them their roles. */
@@ -197,7 +205,7 @@ export class BoardPieces {
         void cast[cue.who]?.slideTo(cue.to, cue.ms)
         break
       case 'play':
-        void cast[cue.who]?.play(cue.action)
+        void cast[cue.who]?.play(cue.action, cue.ms)
         break
       case 'become': {
         const { mover, moverOn } = cast
@@ -212,6 +220,15 @@ export class BoardPieces {
         const { mover, rival } = cast
         if (!rival) break
         this.effects.bolt(mover.lantern, rival.heart, this.layout.square, mover.color, IN_FRONT, cue.ms)
+        break
+      }
+      case 'zoom': {
+        if (!cue.on) {
+          this.camera.zoomOut(cue.ms)
+          break
+        }
+        const { x, y } = this.feetOn(cue.on)
+        this.camera.zoomIn({ x, y: y - this.layout.square / 2 }, this.layout, cue.ms)
         break
       }
       case 'effect': {
@@ -242,7 +259,7 @@ export class BoardPieces {
         this.leaving.push(character.leaveCopy(ms))
         return
       case 'shake':
-        return effects.shake(ms)
+        return this.camera.shake(ms)
     }
   }
 
@@ -269,6 +286,7 @@ export class BoardPieces {
     this.turning?.stop()
     this.turning = null
     this.effects.clear()
+    this.camera.reset()
   }
 
   /** Puts every character where chess.js says it stands. */

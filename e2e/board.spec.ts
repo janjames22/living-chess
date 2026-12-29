@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { Chess } from 'chess.js'
-import { changedSquares, expectBoard, holdStill, photograph, play, tap } from './phone'
+import { changedSquares, expectBoard, holdStill, photograph, play, skipScene, tap } from './phone'
 
 let problems: string[]
 
@@ -163,15 +163,88 @@ test.describe('playing', () => {
       await page.getByRole('button', { name: 'Undo' }).click()
       await play(page, new Chess(before(chess)), 'b7a8q')
       await page.waitForTimeout(ms)
-      // Turning the phone, or any other new size, ends the scene
-      await page.setViewportSize({ width: 360, height: 600 })
-      await page.setViewportSize({ width: 360, height: 640 })
+      await skipScene(page)
       expect(await still(), `cut short after ${ms} ms`).toBe(watched)
     }
+
+    // Turning the phone, or any other new size, ends the scene too
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await play(page, new Chess(before(chess)), 'b7a8q')
+    await page.waitForTimeout(500)
+    await page.setViewportSize({ width: 360, height: 600 })
+    await page.setViewportSize({ width: 360, height: 640 })
+    expect(await still(), 'cut short by a new size').toBe(watched)
 
     await page.reload() // no scene at all
     await expect(page.getByTestId('board')).toHaveAttribute('data-ready', 'true')
     expect(await still()).toBe(watched)
+  })
+
+  test('a tap in the middle of a close-up lands on the square under the finger', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    await play(page, chess, 'e2e4 d7d5 e4d5')
+    await page.waitForTimeout(500) // the camera is close by now
+
+    // d5 is in the middle of the picture now, and c7 is where c8 was before
+    const box = (await page.getByTestId('board').locator('canvas').boundingBox())!
+    await page.touchscreen.tap(box.x + 108, box.y + 47)
+    await expect(page.getByTestId('board')).toHaveAttribute('data-acting', 'false', { timeout: 300 })
+
+    // That one tap ended the scene and picked up the pawn as well
+    await tap(page, 'c6')
+    chess.move('c6')
+    await expect(page.getByRole('status')).toHaveText("White's turn")
+    await expectBoard(page, start, chess)
+  })
+
+  test('the player sets the speed, and the app remembers it', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    const board = page.getByTestId('board')
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    const choose = async (name: string) => {
+      await page.getByRole('button', { name: 'Settings' }).click()
+      await settings.getByText(name, { exact: true }).click()
+      await expect(settings.getByRole('radio', { name })).toBeChecked()
+      await page.screenshot({ path: 'test-results/settings.png' })
+      await settings.getByRole('button', { name: 'Done' }).click()
+      await expect(settings).toBeHidden()
+    }
+    /** How long the board says it is busy after a move. */
+    const time = async (move: string) => {
+      const busy = board.evaluate(
+        (element) =>
+          new Promise<number>((done) => {
+            let began = 0
+            new MutationObserver((_, observer) => {
+              if (element.dataset.acting === 'true') began = performance.now()
+              else if (began) {
+                observer.disconnect()
+                done(performance.now() - began)
+              }
+            }).observe(element, { attributeFilter: ['data-acting'] })
+          }),
+      )
+      await play(page, chess, move)
+      return busy
+    }
+
+    await choose('Quick')
+    await play(page, chess, 'e2e4 d7d5')
+    await expect(board).toHaveAttribute('data-acting', 'false')
+    const quick = await time('e4d5')
+    expect(quick).toBeGreaterThan(400)
+    expect(quick).toBeLessThan(900)
+
+    await choose('Off')
+    await page.reload()
+    await expect(board).toHaveAttribute('data-ready', 'true')
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(settings.getByRole('radio', { name: 'Off' })).toBeChecked()
+    await settings.getByRole('button', { name: 'Done' }).click()
+    expect(await time('g8f6')).toBeLessThan(400)
+    await expectBoard(page, start, chess)
   })
 
   test('undo gives a captured piece back', async ({ page }) => {

@@ -1,0 +1,51 @@
+# Whatever is added to main goes online by itself, if the tests pass:
+# https://janjames22.github.io/living-chess/
+name: Put the game on the web
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # the "Run workflow" button on GitHub
+
+permissions:
+  contents: read
+
+# One at a time, and never stop one halfway
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      # The address ends in the repository's name, so the game lives in a sub-folder
+      - run: npm run build -- --base=/${{ github.event.repository.name }}/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Put it online
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v5

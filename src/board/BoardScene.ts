@@ -1,5 +1,6 @@
 import type { Square } from 'chess.js'
 import Phaser from 'phaser'
+import type { BoardSide } from '../core/boardSide'
 import type { Game } from '../core/game'
 import { BoardPieces } from './BoardPieces'
 import {
@@ -22,12 +23,15 @@ const GOLD = 0xf6c945 // the picked-up piece and its legal squares
 const GOLD_EDGE = 0x7a5434
 const CAPTURE = 0xd9412b
 
+const LABEL_STYLE = { fontFamily: 'system-ui, "Segoe UI", Roboto, sans-serif', fontStyle: 'bold' }
+
 /** Emitted on game.events each time the board has been drawn. */
 export const BOARD_DRAWN = 'board-drawn'
 
 /** The board: squares, labels and pieces. It shows the session and passes taps to it. */
 export class BoardScene extends Phaser.Scene {
   private readonly session: Game
+  private readonly side: BoardSide
   private layout: BoardLayout = fitBoard(0, 0)
   private squares!: Phaser.GameObjects.Graphics
   private markers!: Phaser.GameObjects.Graphics
@@ -35,22 +39,18 @@ export class BoardScene extends Phaser.Scene {
   private rankLabels: Phaser.GameObjects.Text[] = []
   private pieces!: BoardPieces
 
-  constructor(session: Game) {
+  constructor(session: Game, side: BoardSide) {
     super('Board')
     this.session = session
+    this.side = side
   }
 
   create(): void {
     this.squares = this.add.graphics()
     this.markers = this.add.graphics()
 
-    // Each label sits on a square of one colour, so it takes the other colour's ink
-    this.fileLabels = FILES.map((name, file) =>
-      this.add.text(0, 0, name, labelStyle(isLightSquare(file, 0))),
-    )
-    this.rankLabels = RANKS.map((name, rank) =>
-      this.add.text(0, 0, name, labelStyle(isLightSquare(0, rank))),
-    )
+    this.fileLabels = FILES.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
+    this.rankLabels = RANKS.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
 
     this.pieces = new BoardPieces(this, this.session.getState().pieces)
     this.drawBoard()
@@ -58,10 +58,14 @@ export class BoardScene extends Phaser.Scene {
     this.listenForTaps()
     this.scale.on(Phaser.Scale.Events.RESIZE, this.drawBoard, this)
     const stopWatching = this.watchSession()
+    const stopTurning = this.side.subscribe((state, before) => {
+      if (state.bottom !== before.bottom) this.turnAround()
+    })
 
     // Phaser sends SHUTDOWN when a scene stops, but only DESTROY when the whole game goes
     const cleanUp = () => {
       stopWatching()
+      stopTurning()
       this.scale.off(Phaser.Scale.Events.RESIZE, this.drawBoard, this)
     }
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanUp)
@@ -104,11 +108,24 @@ export class BoardScene extends Phaser.Scene {
 
   /** Draws everything at the size of the screen. Runs at the start and on every resize. */
   private drawBoard(): void {
-    this.layout = fitBoard(this.scale.gameSize.width, this.scale.gameSize.height)
+    this.layout = this.fit()
     this.drawSquares()
     this.pieces.resize(this.layout)
     this.showHand()
     this.game.events.emit(BOARD_DRAWN)
+  }
+
+  /** Puts the other side at the bottom. Taps count for the new squares at once. */
+  private turnAround(): void {
+    this.layout = this.fit()
+    this.drawSquares()
+    this.pieces.turn(this.layout)
+    this.showHand()
+  }
+
+  private fit(): BoardLayout {
+    const { width, height } = this.scale.gameSize
+    return fitBoard(width, height, this.side.getState().bottom)
   }
 
   /** Raises the picked-up piece, colours its square and lights up its legal squares. */
@@ -158,30 +175,29 @@ export class BoardScene extends Phaser.Scene {
       }
     }
 
-    // File letters in the bottom-right corner of rank 1, rank numbers in the top-left corner of file a
+    // File letters along the bottom of the screen, rank numbers down the left
+    const nearRank = layout.bottom === 'w' ? 0 : 7
+    const leftFile = layout.bottom === 'w' ? 0 : 7
     const fontSize = Math.max(8, Math.round(square * 0.2))
     const inset = Math.round(square * 0.04)
 
     this.fileLabels.forEach((label, file) => {
-      label.setFontSize(fontSize)
-      const corner = squareCorner(layout, file, 0)
+      label.setFontSize(fontSize).setColor(inkOn(file, nearRank))
+      const corner = squareCorner(layout, file, nearRank)
       label.setPosition(
         Math.round(corner.x + square - inset - label.width),
         Math.round(corner.y + square - inset - label.height),
       )
     })
     this.rankLabels.forEach((label, rank) => {
-      label.setFontSize(fontSize)
-      const corner = squareCorner(layout, 0, rank)
+      label.setFontSize(fontSize).setColor(inkOn(leftFile, rank))
+      const corner = squareCorner(layout, leftFile, rank)
       label.setPosition(corner.x + inset, corner.y + inset)
     })
   }
 }
 
-function labelStyle(onLightSquare: boolean): Phaser.Types.GameObjects.Text.TextStyle {
-  return {
-    fontFamily: 'system-ui, "Segoe UI", Roboto, sans-serif',
-    fontStyle: 'bold',
-    color: onLightSquare ? DARK_INK : LIGHT_INK,
-  }
+/** A label takes the colour of the squares it does not sit on. */
+function inkOn(file: number, rank: number): string {
+  return isLightSquare(file, rank) ? DARK_INK : LIGHT_INK
 }

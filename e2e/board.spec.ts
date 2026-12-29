@@ -163,4 +163,29 @@ test.describe('playing', () => {
     await expect(page.getByRole('status')).toHaveText("White's turn")
     await expectBoard(page, start, new Chess())
   })
+
+  test('the board can turn to whoever plays next', async ({ page }) => {
+    const start = await photograph(page)
+    const chess = new Chess()
+    const taken = (color: string) => page.getByRole('img', { name: `Taken by ${color}` })
+    const near = (color: string) => expect(taken(color)).toHaveClass('tray near')
+
+    await page.getByRole('button', { name: 'Flip: off' }).click()
+    await near('White')
+    await play(page, chess, 'e2e4')
+    await near('Black')
+    await expectBoard(page, start, chess)
+    await page.screenshot({ path: 'test-results/black-side.png' })
+
+    // Black taps the squares where they are now
+    await play(page, chess, 'd7d5')
+    await near('White')
+    await play(page, chess, 'e4d5')
+    await near('Black')
+    await expectBoard(page, start, chess)
+
+    await page.getByRole('button', { name: 'Flip: on' }).click()
+    await near('White')
+    await expectBoard(page, start, chess)
+  })
 })

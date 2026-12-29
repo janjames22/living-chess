@@ -3,6 +3,7 @@ import {
   FILES,
   RANKS,
   feetOf,
+  feetWhileTurning,
   fileAndRank,
   fitBoard,
   isLightSquare,
@@ -13,7 +14,7 @@ import {
 describe('fitBoard', () => {
   it('makes 45 px squares on a 360 px wide phone', () => {
     // The area left for the board on a 360 x 640 phone, under the title
-    expect(fitBoard(360, 590)).toEqual({ square: 45, size: 360, left: 0, top: 115 })
+    expect(fitBoard(360, 590)).toMatchObject({ square: 45, size: 360, left: 0, top: 115 })
   })
 
   it('makes the same squares on a sharper screen, counted in device pixels', () => {
@@ -22,11 +23,11 @@ describe('fitBoard', () => {
   })
 
   it('uses whole-pixel squares and centres the board', () => {
-    expect(fitBoard(1001, 700)).toEqual({ square: 87, size: 696, left: 152, top: 2 })
+    expect(fitBoard(1001, 700)).toMatchObject({ square: 87, size: 696, left: 152, top: 2 })
   })
 
   it('never gives a negative size', () => {
-    expect(fitBoard(0, 0)).toEqual({ square: 0, size: 0, left: 0, top: 0 })
+    expect(fitBoard(0, 0)).toMatchObject({ square: 0, size: 0, left: 0, top: 0 })
   })
 })
 
@@ -85,5 +86,42 @@ describe('squares', () => {
     expect(isLightSquare(7, 0)).toBe(true) // h1 is light
     expect(isLightSquare(3, 0)).toBe(true) // d1: the White queen starts on a light square
     expect(isLightSquare(3, 7)).toBe(false) // d8: the Black queen starts on a dark square
+  })
+})
+
+describe('a board turned around for Black', () => {
+  const layout = fitBoard(400, 420, 'b')
+  const squares = FILES.flatMap((file) => RANKS.map((rank) => `${file}${rank}` as const))
+
+  it('has h8 at the bottom left and a1 at the top right', () => {
+    expect(squareAt(layout, 5, 405)).toBe('h8')
+    expect(squareAt(layout, 395, 15)).toBe('a1')
+  })
+
+  it('finds every square where it draws it', () => {
+    for (const square of squares) {
+      const { file, rank } = fileAndRank(square)
+      const { x, y } = squareCorner(layout, file, rank)
+      expect(squareAt(layout, x + 25, y + 25)).toBe(square)
+    }
+  })
+
+  it('is reached by walking there from the other side, without leaving the board', () => {
+    const before = fitBoard(400, 420, 'w')
+    for (const square of squares) {
+      const at = (progress: number) => feetWhileTurning(layout, square, progress)
+      const start = feetOf(before, square, false)
+      const end = feetOf(layout, square, false)
+      expect(at(0).x).toBeCloseTo(start.x)
+      expect(at(0).y).toBeCloseTo(start.y)
+      expect(at(1).x).toBeCloseTo(end.x)
+      expect(at(1).y).toBeCloseTo(end.y)
+      for (const { x, y } of [at(0.2), at(0.5), at(0.8)]) {
+        expect(x).toBeGreaterThanOrEqual(25)
+        expect(x).toBeLessThanOrEqual(375)
+        expect(y).toBeGreaterThanOrEqual(60)
+        expect(y).toBeLessThanOrEqual(410)
+      }
+    }
   })
 })

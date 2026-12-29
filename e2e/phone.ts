@@ -138,7 +138,11 @@ export function changedSquares(before: Photo, after: Photo): Square[] {
 async function findBoard(page: Page) {
   const box = await page.getByTestId('board').boundingBox()
   if (!box) throw new Error('The board is not on screen')
-  return { box, layout: fitBoard(box.width, box.height) }
+
+  // The tray below the board belongs to the side at the bottom
+  const near = await page.locator('.tray.near').getAttribute('aria-label')
+  const bottom = near?.startsWith('Taken by Black') ? 'b' : 'w'
+  return { box, layout: fitBoard(box.width, box.height, bottom) }
 }
 
 function piecesOf(chess: Chess): Map<Square, string> {

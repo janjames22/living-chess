@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 29 December 2026:** milestone 1 is under way. Two people can play a whole game on one phone by tapping, under the full rules. Legal squares light up, a pawn becomes the piece the player picks, and there are trays for taken pieces, Undo, New game and a result screen. The characters are simple and only slide. The board can't flip yet, and nothing is saved, so closing the page loses the game. The owner has not yet said how it looks on a real phone.
-**Next:** the third item of milestone 1 in section 9. The owner still has to open the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone.
+**Status, 29 December 2026:** milestone 1 is under way. Two people can play a whole game on one phone by tapping, under the full rules. Legal squares light up, a pawn becomes the piece the player picks, and there are trays for taken pieces, Undo, New game and a result screen. A Flip button, off at first, turns the board to whoever plays next. The characters are simple and only slide. Nothing is saved, so closing the page loses the game. The owner has not yet said how it looks on a real phone.
+**Next:** the last item of milestone 1, saving the game, in section 9. The owner still has to open the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -250,8 +250,8 @@ Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip
 
 - [x] Full rules for two people taking turns, with simple characters that slide
 - [x] Legal-square highlights, promotion picker, captured tray, undo, new game, result screen
-- [ ] Choice to flip the board after each turn
-- [ ] The game is saved, so closing the app loses nothing
+- [x] Choice to flip the board after each turn
+- [ ] The game is saved, so closing the app loses nothing (save the Flip choice too)
 
 **Done when** two people finish a whole game on one phone. Tests cover castling on both sides, en passant for both colours, promotion, stalemate and all three kinds of draw.
 
@@ -337,6 +337,7 @@ These came up on 29 December 2026 during milestones 0 and 1. The last four happe
 | When the whole Phaser game closes, its scenes get only the DESTROY event, not SHUTDOWN | Clean up on both, as `src/board/BoardScene.ts` does. Otherwise a closed board keeps reacting to moves |
 | Anything drawn above the canvas is cut off, and the canvas ends a quarter of a square above the board. On a sideways phone it ends at the board's edge | `feetOf()` in `src/board/layout.ts` keeps a picked-up piece inside. A leaping knight in milestone 2 needs more room: raise the height in `.board`'s `aspect-ratio` in `src/index.css`, or limit the leap |
 | In development, React opens each window, closes it and opens it again. The browser reports the closing late, so a window that listened for `close` would shut at once | `src/ui/Dialog.tsx` listens for `cancel` instead, which Escape and the phone's back button send |
+| Files and ranks are not screen positions once the board is flipped | Go through `squareCorner()`, `cellOf()` and `squareAt()` in `src/board/layout.ts`, also for drawing order. `src/core/boardSide.ts` decides who sits at the bottom, 600 ms after a move. If milestone 2 makes moves last longer, that wait must grow with them |
 | A cloud session has Node 22 | Download the Node 24 Linux x64 build from nodejs.org, unpack it and put its `bin` folder first on the PATH before `npm install`. Check with `node -v` |
 | In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
 | A cloud session's files are lost when its computer is recycled | Push to GitHub before stopping |
@@ -372,6 +373,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 29 Dec 2026 | Milestone 1, third item. The Flip button turns the board to whoever plays next, once the move has landed. The characters walk around the board in rings and stay upright, or jump there if the phone reduces motion. Taps count for the new squares at once, the trays change places, and the board stays with the last player when the game ends. Unit tests cover when it turns and where every square goes, and a browser test plays from both sides | Milestone 1, last item: save the game and the Flip choice |
 | 29 Dec 2026 | Milestone 1, second item. A picked-up piece lights up its legal squares: gold dots, and red squares with a gold frame where it takes a piece. A pawn on the last row opens a picker with four pieces. Taken pieces line up above and below the board. Undo takes back one move at a time, even after the game has ended, and the pieces slide back. New game asks first if a game is still going. A window says who won and why. `play()` in `src/core/game.ts` now refuses a pawn move to the last row without a chosen piece. The browser tests cover all six parts, and the preview now shows the real screens | Milestone 1, third item: a choice to flip the board after each turn |
 | 29 Dec 2026 | Milestone 1, first item. The session is `src/core/game.ts`: every move goes through its `play()`, which checks it with chess.js and makes one `MoveEvent`. The board (`src/board/BoardPieces.ts`) slides the pieces and always ends by showing chess.js's position, so a skipped slide can't leave a wrong board. The simple characters are drawn in code (`src/board/pieceArt.ts`) and can be told apart at 45 px. A line at the top says whose turn it is, check, or how the game ended. Unit tests cover both castlings, en passant for both colours, promotion, stalemate and all three draws. The browser test taps through a whole game and reads the final board off a screenshot. The preview now plays, and the project is on GitHub | Milestone 1, second item: highlights, promotion picker, captured tray, undo, new game, result screen |
 | 29 Dec 2026 | Milestone 0 in a cloud session: Node 24, the project (Vite 8, React 19, TypeScript 7, Phaser 4.3, chess.js 1.4, js-chess-engine 2.4.6) and git. An empty board fills a 360 px phone with 45 px squares. Layout tests and a phone-sized browser test pass. Made a private preview page so the owner can see the board on a phone | Owner checks the preview on a phone. Put the project on GitHub. Milestone 1 |

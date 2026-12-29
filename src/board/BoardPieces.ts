@@ -2,11 +2,12 @@ import type { Color, PieceSymbol, Square } from 'chess.js'
 import Phaser from 'phaser'
 import type { PlacedPiece } from '../core/game'
 import type { MoveEvent } from '../core/moveEvent'
-import { feetOf, fileAndRank, fitBoard, type BoardLayout } from './layout'
+import { cellOf, feetOf, feetWhileTurning, fileAndRank, fitBoard, type BoardLayout } from './layout'
 import { drawPiece } from './pieceArt'
 
 const SLIDE_MS = 250
 const PUFF_MS = 300
+const TURN_MS = 500
 const DUST = 0xfff6e3
 const DUST_EDGE = 0x7a5434
 
@@ -36,6 +37,7 @@ export class BoardPieces {
   /** Captured pieces and dust. They are gone by the end of the move. */
   private readonly leaving: Phaser.GameObjects.Group
   private lifted: Square | null = null
+  private turning: Phaser.Tweens.Tween | null = null
 
   constructor(scene: Phaser.Scene, position: PlacedPiece[]) {
     this.scene = scene
@@ -48,6 +50,29 @@ export class BoardPieces {
     this.layout = layout
     drawTextures(this.scene.textures, layout.square)
     this.finish()
+  }
+
+  /** Walks every piece to its square on a board that has been turned around. */
+  turn(layout: BoardLayout): void {
+    this.layout = layout
+    this.finish()
+    if (reducedMotion()) return
+
+    const walk = (progress: number) => {
+      for (const [square, image] of this.images) {
+        const { x, y } = feetWhileTurning(layout, square, progress)
+        image.setPosition(x, y).setDepth(STANDING + (y - layout.top) / layout.square - 1)
+      }
+    }
+    walk(0)
+    this.turning = this.scene.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: TURN_MS,
+      ease: 'Sine.easeInOut',
+      onUpdate: (tween) => walk(tween.getValue() ?? 1),
+      onComplete: () => this.finish(),
+    })
   }
 
   /** Raises one piece off the board, and puts the last one down. */
@@ -123,6 +148,8 @@ export class BoardPieces {
 
   /** Jumps to the end of whatever is moving. */
   private finish(): void {
+    this.turning?.stop()
+    this.turning = null
     this.scene.tweens.killTweensOf([...this.images.values(), ...this.leaving.getChildren()])
     this.showPosition()
   }
@@ -144,8 +171,10 @@ export class BoardPieces {
   private place({ square, type, color }: PlacedPiece): void {
     const key = textureKey(type, color)
     const image = this.images.get(square) ?? this.scene.add.image(0, 0, key)
+    const { file, rank } = fileAndRank(square)
+    const { row } = cellOf(this.layout, file, rank)
     // The texture changes when a pawn is promoted, and its size with the board's
-    image.setTexture(key).setOrigin(0.5, 1).setDepth(STANDING + 7 - fileAndRank(square).rank)
+    image.setTexture(key).setOrigin(0.5, 1).setDepth(STANDING + row)
     this.images.set(square, image)
     this.moveHome(square)
   }
@@ -161,7 +190,7 @@ export class BoardPieces {
 
   /** A captured piece turns into a puff of dust, unless the phone is set to reduce motion. */
   private puff(square: Square): void {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (reducedMotion()) return
 
     const { x, y } = this.homeOf(square)
     const size = this.layout.square
@@ -195,6 +224,10 @@ function slidesOf({ from, to, castle }: MoveEvent): Slide[] {
   return castle
     ? [{ from, to }, { from: castle.rookFrom, to: castle.rookTo }]
     : [{ from, to }]
+}
+
+function reducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 function textureKey(type: PieceSymbol, color: Color): string {

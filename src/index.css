@@ -113,13 +113,24 @@ body {
   padding: 0 6px;
 }
 
-/* The trays stay with the board, and spare room goes above and below all three */
-.app-header + .tray {
+/* When the board turns, the trays change places by order, so their pictures don't
+   arrive again. They stay with the board, with spare room above and below all three */
+.app-header {
+  order: -2;
+}
+
+.tray.far {
+  order: -1;
   margin-top: auto;
 }
 
-.board + .tray {
+.tray.near {
+  order: 1;
   margin-bottom: auto;
+}
+
+.controls {
+  order: 2;
 }
 
 /* The pictures have empty edges, so they can overlap: 15 pieces fit on a small
@@ -288,7 +299,7 @@ button.primary {
 @media (orientation: landscape) and (max-height: 560px) {
   .app {
     display: grid;
-    grid-template: 'board header' auto 'board black' auto 'board .' 1fr 'board white' auto 'board controls' auto /
+    grid-template: 'board header' auto 'board far' auto 'board .' 1fr 'board near' auto 'board controls' auto /
       min(100dvh, 60vw) minmax(0, 1fr);
     max-width: none;
   }
@@ -309,13 +320,13 @@ button.primary {
     min-height: 28px;
   }
 
-  .app-header + .tray {
-    grid-area: black;
+  .tray.far {
+    grid-area: far;
     margin-top: 8px;
   }
 
-  .board + .tray {
-    grid-area: white;
+  .tray.near {
+    grid-area: near;
     margin-bottom: 0;
   }
 

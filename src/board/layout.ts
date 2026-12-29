@@ -1,5 +1,6 @@
 // Board geometry. Plain maths with no Phaser code, so tests can check it.
 // Files and ranks are numbered from 0: file 0 is a, rank 0 is rank 1.
+import type { Square } from 'chess.js'
 
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
 export const RANKS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const
@@ -38,6 +39,20 @@ export function squareCorner(
     x: layout.left + file * layout.square,
     y: layout.top + (7 - rank) * layout.square,
   }
+}
+
+/** The square under a point on the canvas, or null if the point is off the board. */
+export function squareAt(layout: BoardLayout, x: number, y: number): Square | null {
+  const file = Math.floor((x - layout.left) / layout.square)
+  const rank = 7 - Math.floor((y - layout.top) / layout.square)
+  const onBoard = file >= 0 && file < 8 && rank >= 0 && rank < 8
+
+  return onBoard ? `${FILES[file]}${RANKS[rank]}` : null
+}
+
+/** A square's file and rank: a1 is 0 and 0, h8 is 7 and 7. */
+export function fileAndRank(square: Square): { file: number; rank: number } {
+  return { file: square.charCodeAt(0) - 'a'.charCodeAt(0), rank: Number(square[1]) - 1 }
 }
 
 /** a1 is dark, and the colours alternate from there. */

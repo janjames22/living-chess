@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitBoard, isLightSquare, squareCorner } from './layout'
+import { FILES, RANKS, fileAndRank, fitBoard, isLightSquare, squareAt, squareCorner } from './layout'
 
 describe('fitBoard', () => {
   it('makes 45 px squares on a 360 px wide phone', () => {
@@ -27,6 +27,31 @@ describe('squares', () => {
 
     expect(squareCorner(layout, 0, 0)).toEqual({ x: 0, y: 315 }) // a1
     expect(squareCorner(layout, 7, 7)).toEqual({ x: 315, y: 0 }) // h8
+  })
+
+  it('finds the square under a finger, anywhere inside it', () => {
+    const layout = fitBoard(1080, 1770)
+
+    for (const [file, fileName] of FILES.entries()) {
+      for (const [rank, rankName] of RANKS.entries()) {
+        const { x, y } = squareCorner(layout, file, rank)
+        const last = layout.square - 1
+
+        expect(squareAt(layout, x, y)).toBe(fileName + rankName)
+        expect(squareAt(layout, x + last, y + last)).toBe(fileName + rankName)
+        expect(fileAndRank(`${fileName}${rankName}`)).toEqual({ file, rank })
+      }
+    }
+  })
+
+  it('finds no square off the board', () => {
+    const layout = fitBoard(360, 590) // the board starts 115 px down
+
+    expect(squareAt(layout, 10, 114)).toBeNull()
+    expect(squareAt(layout, 10, 475)).toBeNull()
+    expect(squareAt(layout, -1, 200)).toBeNull()
+    expect(squareAt(layout, 360, 200)).toBeNull()
+    expect(squareAt(fitBoard(0, 0), 0, 0)).toBeNull()
   })
 
   it('colours the squares like a real board', () => {

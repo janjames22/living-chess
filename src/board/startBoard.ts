@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import type { Game } from '../core/game'
 import { BOARD_DRAWN, BoardScene } from './BoardScene'
 
 export interface BoardHandle {
@@ -6,13 +7,14 @@ export interface BoardHandle {
 }
 
 /**
- * Starts the Phaser board inside `parent`, which must have a size set by CSS.
+ * Starts a Phaser board that shows `session`, inside `parent`. CSS must give
+ * `parent` a size.
  *
  * Phaser 4 has no resolution setting, and a canvas sized in CSS pixels looks
  * soft on phone screens. So the canvas holds one pixel per device pixel and is
  * shown at the parent's CSS size. Board code therefore works in device pixels.
  */
-export function startBoard(parent: HTMLElement): BoardHandle {
+export function startBoard(parent: HTMLElement, session: Game): BoardHandle {
   const start = measure(parent)
 
   const game = new Phaser.Game({
@@ -26,7 +28,7 @@ export function startBoard(parent: HTMLElement): BoardHandle {
       height: start.height,
       zoom: start.zoom,
     },
-    scene: [BoardScene],
+    scene: [new BoardScene(session)],
   })
 
   // Lets the browser tests wait until the board is on screen

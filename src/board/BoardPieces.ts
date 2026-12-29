@@ -1,0 +1,186 @@
+import type { Color, PieceSymbol, Square } from 'chess.js'
+import Phaser from 'phaser'
+import type { PlacedPiece } from '../core/game'
+import type { MoveEvent } from '../core/moveEvent'
+import { fileAndRank, fitBoard, squareCorner, type BoardLayout } from './layout'
+import { drawPiece } from './pieceArt'
+
+const SLIDE_MS = 250
+const PUFF_MS = 300
+const LIFT = 0.12 // how far a picked-up piece rises, in squares
+const DUST = 0xfff6e3
+const DUST_EDGE = 0x7a5434
+
+// Drawing order. Pieces lower on the screen stand in front of those above them
+const STANDING = 10
+const MOVING = 20
+const PUFF = 30
+
+/**
+ * The pieces on the board.
+ *
+ * chess.js decides where every piece stands. A move only slides the pictures
+ * there, and always ends by showing the position chess.js reached. So a slide
+ * can be cut short at any time and the board still ends up right.
+ */
+export class BoardPieces {
+  private readonly scene: Phaser.Scene
+  private layout: BoardLayout = fitBoard(0, 0)
+  /** Where the pieces stand once everything has stopped moving. */
+  private position: PlacedPiece[]
+  private images = new Map<Square, Phaser.GameObjects.Image>()
+  /** Captured pieces and dust. They are gone by the end of the move. */
+  private readonly leaving: Phaser.GameObjects.Group
+  private lifted: Square | null = null
+
+  constructor(scene: Phaser.Scene, position: PlacedPiece[]) {
+    this.scene = scene
+    this.position = position
+    this.leaving = scene.add.group()
+  }
+
+  /** Draws the pieces at a new size. Nothing shows until this has been called once. */
+  resize(layout: BoardLayout): void {
+    this.layout = layout
+    drawTextures(this.scene.textures, layout.square)
+    this.finish()
+  }
+
+  /** Raises one piece off the board, and puts the last one down. */
+  lift(square: Square | null): void {
+    const before = this.lifted
+    this.lifted = square
+    if (before) this.moveHome(before)
+    if (square) this.moveHome(square)
+  }
+
+  /** Slides the pieces of one move to where they now stand. */
+  act(event: MoveEvent, position: PlacedPiece[]): void {
+    this.finish()
+    this.position = position
+
+    const { from, to, captured, castle } = event
+    const rival = captured && this.images.get(captured.square)
+    if (captured && rival) {
+      this.images.delete(captured.square)
+      this.leaving.add(rival)
+    }
+
+    const slides = castle
+      ? [{ from, to }, { from: castle.rookFrom, to: castle.rookTo }]
+      : [{ from, to }]
+    const moving: { image: Phaser.GameObjects.Image; x: number; y: number }[] = []
+    for (const slide of slides) {
+      const image = this.images.get(slide.from)
+      if (!image) continue
+      this.images.delete(slide.from)
+      this.images.set(slide.to, image)
+      image.setDepth(MOVING - moving.length) // castling's rook passes behind the king
+      moving.push({ image, ...this.homeOf(slide.to) })
+    }
+
+    this.scene.tweens.add({
+      targets: moving.map(({ image }) => image),
+      x: (_target: unknown, _key: string, _value: number, index: number) => moving[index].x,
+      y: (_target: unknown, _key: string, _value: number, index: number) => moving[index].y,
+      duration: SLIDE_MS,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        this.showPosition()
+        if (captured) this.puff(captured.square)
+      },
+    })
+  }
+
+  /** Jumps to the end of whatever is moving. */
+  private finish(): void {
+    this.scene.tweens.killTweensOf([...this.images.values(), ...this.leaving.getChildren()])
+    this.showPosition()
+  }
+
+  /** Puts every piece where chess.js says it stands. */
+  private showPosition(): void {
+    this.leaving.clear(true, true)
+
+    const before = this.images
+    this.images = new Map()
+    for (const { square, type, color } of this.position) {
+      const key = textureKey(type, color)
+      const image = before.get(square) ?? this.scene.add.image(0, 0, key)
+      before.delete(square)
+      // The texture changes when a pawn is promoted, and its size with the board's
+      image.setTexture(key).setOrigin(0.5, 1).setDepth(STANDING + 7 - fileAndRank(square).rank)
+      this.images.set(square, image)
+      this.moveHome(square)
+    }
+    for (const image of before.values()) image.destroy()
+  }
+
+  private moveHome(square: Square): void {
+    const { x, y } = this.homeOf(square)
+    this.images.get(square)?.setPosition(x, y)
+  }
+
+  /** Where a piece's feet go: the middle of the square's bottom edge. */
+  private homeOf(square: Square): { x: number; y: number } {
+    const { file, rank } = fileAndRank(square)
+    const corner = squareCorner(this.layout, file, rank)
+    const lift = square === this.lifted ? Math.round(this.layout.square * LIFT) : 0
+
+    return { x: corner.x + this.layout.square / 2, y: corner.y + this.layout.square - lift }
+  }
+
+  /** A captured piece turns into a puff of dust, unless the phone is set to reduce motion. */
+  private puff(square: Square): void {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    const { x, y } = this.homeOf(square)
+    const size = this.layout.square
+    const clouds = 7
+
+    for (let i = 0; i < clouds; i++) {
+      const angle = (i / clouds) * Math.PI * 2
+      const middle = { x, y: y - size * 0.4 }
+      const reach = { x: Math.cos(angle) * size, y: Math.sin(angle) * size }
+      const cloud = this.scene.add
+        .circle(middle.x + reach.x * 0.2, middle.y + reach.y * 0.2, size * 0.17, DUST)
+        .setStrokeStyle(size * 0.03, DUST_EDGE)
+        .setDepth(PUFF)
+      this.leaving.add(cloud)
+      this.scene.tweens.add({
+        targets: cloud,
+        x: middle.x + reach.x * 0.5,
+        y: middle.y + reach.y * 0.4,
+        scale: 0.3,
+        alpha: 0,
+        duration: PUFF_MS,
+        ease: 'Quad.easeOut',
+        onComplete: () => cloud.destroy(),
+      })
+    }
+  }
+}
+
+function textureKey(type: PieceSymbol, color: Color): string {
+  return `piece-${color}${type}`
+}
+
+/** Draws all twelve pieces at the size they are shown, so they stay sharp on any screen. */
+function drawTextures(textures: Phaser.Textures.TextureManager, square: number): void {
+  const size = Math.max(1, square)
+
+  for (const color of ['w', 'b'] as const) {
+    for (const type of ['p', 'n', 'b', 'r', 'q', 'k'] as const) {
+      const key = textureKey(type, color)
+      const texture = textures.exists(key)
+        ? (textures.get(key) as Phaser.Textures.CanvasTexture)
+        : textures.createCanvas(key, size, size)
+      if (!texture) continue
+
+      texture.setSize(size, size)
+      texture.context.clearRect(0, 0, size, size)
+      drawPiece(texture.context, type, color, size)
+      texture.refresh()
+    }
+  }
+}

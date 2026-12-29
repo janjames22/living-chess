@@ -33,12 +33,14 @@ export default defineConfig({
       },
       includeManifestIcons: false, // the pattern below already has them
       workbox: {
-        // Everything the game needs. The plugin leaves pictures and sounds out by default
-        globPatterns: ['**/*.{js,css,html,svg,png,webp,json,mp3,ogg,woff2}'],
+        // Every file of the game. The plugin leaves pictures and sounds out by default
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,json,mp3,ogg,woff2,md}'],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
       },
     }),
   ],
+  // The libraries inside the game ask that their licences come with every copy
+  build: { license: { fileName: 'licenses.md' } },
   test: {
     // The phone tests in e2e/ belong to Playwright: npm run e2e
     include: ['src/**/*.test.{ts,tsx}'],

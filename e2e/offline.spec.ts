@@ -10,8 +10,9 @@ import { expectBoard, photograph, play } from './phone'
 test.describe.configure({ mode: 'default' })
 test.use({ deviceScaleFactor: 1 }) // fewer pixels to draw
 
+const base = '/living-chess/' // on the web the game lives in a sub-folder too
 const port = 4180 + Number(process.env.TEST_PARALLEL_INDEX)
-const address = `http://localhost:${port}/`
+const address = `http://localhost:${port}${base}`
 
 let now: string // folder with the app as it is now
 let newer: string // the same app after a change
@@ -21,8 +22,9 @@ let problems: string[]
 test.beforeAll(async () => {
   now = test.info().outputPath('now')
   newer = test.info().outputPath('newer')
-  await build({ logLevel: 'error', build: { outDir: now } })
+  await build({ base, logLevel: 'error', build: { outDir: now } })
   await build({
+    base,
     logLevel: 'error',
     // After a real change the files have new names too
     build: { outDir: newer, assetsDir: 'newer' },
@@ -46,6 +48,7 @@ test.afterEach(async () => {
 
 async function startServer(folder: string): Promise<void> {
   server = await preview({
+    base,
     logLevel: 'error',
     build: { outDir: folder },
     preview: { port, strictPort: true },
@@ -79,12 +82,12 @@ async function visitOnce(phone: BrowserContext): Promise<void> {
   await stopServer()
 }
 
-/** Every file of a built app, such as "/index.html". */
+/** Every file of a built app, such as "/living-chess/index.html". */
 function filesIn(folder: string): string[] {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => relative(folder, join(entry.parentPath, entry.name)))
-    .map((file) => `/${file.replaceAll('\\', '/')}`)
+    .map((file) => base + file.replaceAll('\\', '/'))
 }
 
 /** The files that the phone has kept, written the same way. */
@@ -120,7 +123,7 @@ test('after one visit the app opens and plays with no internet', async ({ contex
   let page = await open(context)
   // Everything is there, also what this test doesn't use. The browser keeps the service worker
   // (sw.js and its workbox file) in a place of its own
-  const files = filesIn(now).filter((file) => !/^\/(sw|workbox-\w+)\.js$/.test(file))
+  const files = filesIn(now).filter((file) => !/\/(sw|workbox-\w+)\.js$/.test(file))
   expect((await filesOnPhone(page)).sort()).toEqual(files.sort())
 
   const start = await photograph(page)
@@ -150,7 +153,7 @@ test('a new version waits until the app is opened again', async ({ context }) =>
 
   // The new version arrives and replaces the saved files, and then the internet is gone
   await expect
-    .poll(async () => (await filesOnPhone(page)).filter((file) => file.startsWith('/assets/')))
+    .poll(async () => (await filesOnPhone(page)).filter((file) => file.includes('/assets/')))
     .toEqual([])
   await stopServer()
 
@@ -172,7 +175,7 @@ test('it has the name and the icons that a phone needs to install it', async ({ 
   const manifest = await (await request.get(new URL(link!, address).href)).json()
   expect(manifest).toMatchObject({
     name: 'Living Chess',
-    start_url: '/',
+    start_url: base,
     display: 'standalone',
   })
 

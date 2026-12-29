@@ -72,6 +72,10 @@ export class BoardScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, cleanUp)
   }
 
+  update(time: number): void {
+    this.pieces.breathe(time)
+  }
+
   /** Follows the session. It has already changed by now; the board only catches up. */
   private watchSession(): () => void {
     return this.session.subscribe((state, before) => {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { Chess } from 'chess.js'
-import { changedSquares, expectBoard, photograph, play, tap } from './phone'
+import { changedSquares, expectBoard, holdStill, photograph, play, tap } from './phone'
 
 let problems: string[]
 
@@ -85,6 +85,7 @@ test.describe('playing', () => {
   })
 
   test('a picked-up piece lights up the squares it may go to', async ({ page }) => {
+    await holdStill(page)
     const start = await photograph(page)
     const chess = new Chess()
     await play(page, chess, 'e2e4 d7d5')
@@ -103,6 +104,7 @@ test.describe('playing', () => {
   })
 
   test('a pawn on the last row becomes the piece the player picks', async ({ page }) => {
+    await holdStill(page)
     const start = await photograph(page)
     const chess = new Chess()
     await play(page, chess, 'a2a4 e7e5 a4a5 b7b5 a5b6 g8f6 b6b7 f8c5')
@@ -122,6 +124,19 @@ test.describe('playing', () => {
     await play(page, chess, 'b7a8n')
     await expect(picker).toBeHidden()
     await expectBoard(page, start, chess)
+  })
+
+  test('characters breathe, unless the phone is set to reduce motion', async ({ page }) => {
+    const board = page.getByTestId('board')
+    const moment = async () => (await board.screenshot()).toString('base64')
+
+    const first = await moment()
+    await expect.poll(moment).not.toBe(first)
+
+    await holdStill(page)
+    const still = await moment()
+    await page.waitForTimeout(400)
+    expect(await moment()).toBe(still)
   })
 
   test('undo gives a captured piece back', async ({ page }) => {

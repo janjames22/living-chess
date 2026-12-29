@@ -48,6 +48,12 @@ export async function play(page: Page, chess: Chess, moves: string): Promise<voi
   }
 }
 
+/** Sets the phone to reduce motion, so two photos of the same board are the same. */
+export async function holdStill(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForTimeout(100) // a few frames, for the breathing to stop
+}
+
 /** Waits until the pieces on screen stand where chess.js says they do. */
 export async function expectBoard(page: Page, start: Photo, chess: Chess): Promise<void> {
   await expect

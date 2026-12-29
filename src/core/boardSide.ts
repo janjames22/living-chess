@@ -1,9 +1,10 @@
 import type { Color } from 'chess.js'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Game } from './game'
+import { UNDO_MS, moveMs } from './moveTime'
 
-/** Time to see a move land, and its dust settle, before the board turns. */
-export const TURN_AFTER_MS = 600
+/** Time to look at the board after a move has ended, before it turns. */
+export const PAUSE_MS = 250
 
 export interface BoardSideState {
   /** The players want the board to turn to whoever plays next. */
@@ -39,7 +40,10 @@ export function createBoardSide(game: Game): BoardSide {
 
   game.subscribe((state, before) => {
     if (state.events === before.events) return
-    follow(state.events.length === 0 ? 0 : TURN_AFTER_MS)
+    const { events } = state
+    if (events.length === 0) follow(0)
+    else if (events.length < before.events.length) follow(UNDO_MS + PAUSE_MS)
+    else follow(moveMs(events[events.length - 1]) + PAUSE_MS)
   })
 
   return side

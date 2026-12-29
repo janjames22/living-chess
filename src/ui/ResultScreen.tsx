@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import type { Game, Result } from '../core/game'
+import { moveMs } from '../core/moveTime'
 import { Dialog } from './Dialog'
 import { PieceIcon } from './PieceIcon'
 import { resultText } from './statusText'
 
-const PAUSE_MS = 1000 // time to see the last move land
+const PAUSE_MS = 700 // time to look at the board once the last move has ended
 
 /** Shows how the game ended, once the last move has landed. */
 export function ResultScreen({ game }: { game: Game }) {
-  const { result, turn, restart } = useStore(game)
+  const { result, turn, events, restart } = useStore(game)
   const [opened, setOpened] = useState<Result | null>(null)
 
   useEffect(() => {
     if (!result) return
 
-    const timer = window.setTimeout(() => setOpened(result), PAUSE_MS)
+    const wait = moveMs(events[events.length - 1]) + PAUSE_MS
+    const timer = window.setTimeout(() => setOpened(result), wait)
     return () => window.clearTimeout(timer)
-  }, [result])
+  }, [result, events])
 
   // Also closes at once when a new game starts or the last move is taken back
   if (!result || opened !== result) return null

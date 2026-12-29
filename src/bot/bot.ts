@@ -1,6 +1,7 @@
 // `inline` packs the worker into the app, so a bot game never has to fetch it
 import BotWorker from './botWorker?worker&inline'
-import type { BotMove, Question } from './chooseMove'
+// Always loaded. A file fetched later may be gone, because a new version of the app replaces them all
+import { chooseMove, type BotMove, type Question } from './chooseMove'
 
 export interface Bot {
   /** Calls `answer` with a move, unless `stop` or another question comes first. */
@@ -24,11 +25,6 @@ export function createBot(open: () => Worker = () => new BotWorker({ name: 'bot'
     current = 0
   }
 
-  async function thinkHere(question: Question, reply: (move: BotMove) => void): Promise<void> {
-    const { chooseMove } = await import('./chooseMove')
-    reply(chooseMove(question))
-  }
-
   return {
     ask(question, answer) {
       stop()
@@ -42,7 +38,10 @@ export function createBot(open: () => Worker = () => new BotWorker({ name: 'bot'
         works = false
         worker?.terminate()
         worker = null
-        if (current === mine) void thinkHere(question, reply)
+        // Thinking here holds up the screen, so let it show the last move first
+        setTimeout(() => {
+          if (current === mine) reply(chooseMove(question))
+        })
       }
 
       if (!works) return giveUp()

@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 29 December 2026:** the bot is built, which is the first half of milestone 3. New game asks who you want to play: a friend on the same phone, or the bot at one of five levels, as White or Black. The bot thinks in the background while your piece finishes its scene, and then moves like any other player. Undo takes back its move and yours, and its games are saved like the others. In the built app, a whole game at every level works with the network switched off, once the app is open. Milestones 1 and 2 are built too: two people can play a whole game on one phone under the full rules, and six characters act out every move, with close-ups on captures, tap to skip, and the speeds Full, Quick and Off. The owner has not yet played a whole game on a real phone, which milestone 1 waits for, nor timed level 5 there.
-**Next:** the second item of milestone 3, in section 9: the browser version installs and opens with no internet. The owner still has to play a whole game with two people in the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone, and can try the bot there too.
+**Status, 29 December 2026:** milestones 1, 2 and 3 are built. Two people can play a whole game on one phone under the full rules, or one person against the bot at five levels. Six characters act out every move, with close-ups on captures, tap to skip, and the speeds Full, Quick and Off. The game is saved after every move. The built app now also saves itself on the phone during the first visit. After that it opens with no internet and can be installed like any other app. With the server switched off, it opened and finished a whole game at every level, and the animation never stopped. All of this was checked in a phone-sized browser on a computer. On a real phone, the owner has not yet played a whole game, which milestone 1 waits for, timed level 5, or installed the game.
+**Next:** milestone 4, in section 9: online with a friend. It needs a free Supabase project slot (section 7). First the owner decides whether the game may go on the web (section 11), because a phone can install it only from there. The owner also still has to play a whole game with two people in the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone, and can try the bot there too.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -107,6 +107,7 @@ this phone / bot / online rival
 
 - **Seats.** Every game has two seats. This phone, the bot or an online rival fills each one. The board never knows which of them moved. `src/core/match.ts` gives out the seats.
 - **Choreographer.** A plain function that turns a `MoveEvent` into a timed list of actions, such as "Pip runs to e4" and "dust at e4". It has no Phaser code, so tests can check it.
+- **Offline.** `vite-plugin-pwa`, set up in `vite.config.ts`, saves every file of the built app on the phone during the first visit. When there is a new version, it replaces those files while the app is open, and shows the next time the app is opened. So a running game must already have everything it needs. Load nothing later with `import()`, and load pictures and sounds before the game starts.
 - **Characters.** One interface with two versions. `PuppetCharacter` is drawn from simple shapes in code and works from milestone 2. `SpriteCharacter` uses the final art. A manifest lists which pieces have final art, so art can arrive one character at a time.
 
 ```ts
@@ -268,7 +269,7 @@ Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip
 ### Milestone 3: Bot and offline
 
 - [x] Five levels, with the ending fix from section 6
-- [ ] Browser version installs and opens with no internet
+- [x] Browser version installs and opens with no internet
 
 **Done when**, in airplane mode, the app opens and a full bot game can be finished at every level without the animation freezing.
 
@@ -311,21 +312,9 @@ These came up while testing the tools in a throwaway project on 29 December 2026
 | `npm create vite` stops in a folder that has files, and its `--overwrite` option deletes them | Use the `.scaffold` steps in milestone 0 |
 | chess.js throws an error on an illegal move | Wrap `move()` in try/catch |
 | A FEN position forgets earlier moves, so repetition draws are missed | Save the full move list and replay it |
-| The offline plugin skips all pictures by default | Use the settings below |
+| The offline plugin skips all pictures by default | `globPatterns` in `vite.config.ts` names every kind of file the game uses. Add a new kind there, such as `ttf` or `wav`. `e2e/offline.spec.ts` fails if a file of the built app is not saved |
 | In development, React starts the Phaser game twice | Harmless. To start it once, create the game inside a `setTimeout` that the effect's cleanup cancels |
 | The first `npm run dev` reloads the page once by itself | Normal, not a bug |
-
-Offline settings for `vite.config.ts`. With these, the test page reloaded with the server switched off:
-
-```ts
-VitePWA({
-  registerType: 'autoUpdate',
-  workbox: {
-    globPatterns: ['**/*.{js,css,html,svg,png,webp,json,mp3,ogg,woff2}'],
-    maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-  },
-})
-```
 
 These came up on 29 December 2026 during milestones 0 to 3. The last four happen only in Claude's cloud sessions, where the project was started.
 
@@ -346,11 +335,16 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | Resting characters breathe, so two photos of the same board differ | In browser tests that compare photos exactly, call `holdStill()` from `e2e/phone.ts` first |
 | A king who is mated stays on his knees, also after a reload | He takes that pose from the position (`dress()` in `src/board/BoardPieces.ts`), never from the scene, so skipping a scene can't lose it |
 | A misspelt part name in `src/board/poses.ts` moves nothing and gives no error | `src/board/poses.test.ts` checks every name against `src/board/pieceArt.ts` |
-| A phone may clear a web page's storage when space is short, and Safari also does so after some time without a visit | The save in `src/core/savedGame.ts` uses `localStorage`, which is enough for the browser. For the Android app in a later milestone, consider Capacitor's own storage (a new dependency, so ask first) |
+| A phone may clear a web page's storage when space is short, and Safari also does so after some time without a visit. That takes the saved game, and the saved copy of the app until the next visit with internet | The save in `src/core/savedGame.ts` uses `localStorage`, which is enough for the browser. For the Android app in a later milestone, consider Capacitor's own storage (a new dependency, so ask first) |
 | Two open tabs share one saved game, and the last move made in either one wins | Fine for now. Keep it in mind when online games are saved |
 | While the game is on move 1, the engine picks among good moves at random, so its `move` can differ from the first line of `analysis` | `src/bot/chooseMove.ts` puts that move first. From move 2 it always plays the same in the same position |
 | A worker hears nothing while it thinks | `src/bot/bot.ts` closes it when you undo or start again, and opens a new one for the next question |
 | The development server sends the bot's worker as a file of its own, so there the bot can't start without a network | The built app has it inside (`?worker&inline` in `src/bot/bot.ts`). To try the bot with no network, open the app with `npm run build` and `npx vite preview` first |
+| A new version deletes the old version's files, even while a game is open | Load nothing later (section 5). In a test, the bot's spare code was a file of its own, and the bot then kept thinking forever. `e2e/offline.spec.ts` brings in a new version during a game |
+| The saved copy opens first. So after a new build, `http://localhost:4173` shows the old version once more | Normal: it keeps updates out of a running game. Open it a second time, or use a private window |
+| A browser saves and installs nothing from a plain `http://` address, except `localhost`. The viewer of the private preview refuses it too | To install the game on a phone, it needs a web address that starts with `https://` |
+| Playwright's small browser says that any page can be installed | To really ask, start the full one with a normal profile: `chromium.launchPersistentContext(folder, { channel: 'chromium' })`. Then send `Page.getInstallabilityErrors` through a CDP session |
+| The icons in `public/icons` are a stand-in: Bram, as the board draws him now | When his art changes, make all four again. The maskable one keeps him inside the middle 80%, because Android may cut off the rest. The iPhone one has no see-through corners |
 | A longer line above the board wraps on a 320 px phone, and then the board moves | Keep the texts in `src/ui/statusText.ts` as short as "Checkmate! Black wins" |
 | A cloud session has Node 22 | Download the Node 24 Linux x64 build from nodejs.org, unpack it and put its `bin` folder first on the PATH before `npm install`. Check with `node -v` |
 | In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
@@ -362,6 +356,7 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | Question | Needed before | If there is no answer |
 |---|---|---|
 | Is the fantasy cartoon cast right, or another theme? | The first picture in milestone 5 | Use section 3 |
+| May the game go on the web? Anyone with the address could then open it. GitHub Pages is free for this repository, and the built app also works in a sub-folder such as `/living-chess/` | Installing it on a phone, and the end of milestone 4 | Keep using the private preview |
 | How much can the art cost? | Milestone 5 | Stop after Pip and ask |
 | Should strangers be able to play each other? | Milestone 6 | Yes, through quick match |
 | What is the game's final name? | Milestone 7 | Keep the working title |
@@ -387,6 +382,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 29 Dec 2026 | Milestone 3, last item. The built app saves every file on the phone during the first visit, opens from that copy, and can be installed. Its icon is Bram, drawn from the game's own art. A new version waits until the app is opened again. The bot's spare code, used when its worker fails, is now part of the app, because an update could delete that file during a game. Three browser tests build the app, really stop its server, and bring in a new version during a game. Also done, outside the test files: installed the game in a full browser and started it from its icon with the server off, also in a sub-folder, and finished a whole game at every level at Full speed with no network, where no frame took longer than 17 ms | The owner decides whether the game may go on the web. Then milestone 4: Online with a friend |
 | 29 Dec 2026 | Milestone 3, first item: the bot, at five levels, as section 6 now describes. `src/core/match.ts` knows who sits where: taps only move your own side, the board stays on your side, Flip shows only between friends, and Undo goes back to your last turn. New game became a window with the rival, the level and your colour, and the result window has Play again. Saved games from before still open. Tests: legal moves at every level, the won endings, stale answers, undo, saving, and four browser tests, one of them with the network off. Also played, outside the test files: a whole game at every level in the built app with no network, and level 5 thinking while the animation runs, with no pause over 50 ms | Milestone 3, second item: installs and opens with no internet |
 | 29 Dec 2026 | Milestone 2, last item. `src/core/stage.ts` knows the speed and whether a scene is still playing, and the board, the turning and the result window all follow it. The camera (`src/board/BoardCamera.ts`) moves in to 1.6× just before a blow and out again while the winner steps in, so captures stay under 1.8 seconds. A tap skips to the end and still counts as a tap. Settings holds Full, Quick and Off, saved on the phone. The double speed for a queue of online moves waits for milestone 4, and leaving out the zoom when a clock is low waits for milestone 6. Unit tests cover the stage, the speeds and the zoom, and browser tests skip a scene at four moments, tap inside a close-up and change the speed | Milestone 3, first item: the bot |
 | 29 Dec 2026 | Milestone 2, second item. `choreograph()` turns a `MoveEvent` into a list of timed cues with no Phaser code, and `BoardPieces` plays them. Fights stop short, strike and step in, all under 1.8 seconds. Orla leaves a trail and throws a bolt, Vesna leaves after-images, Dolm shakes the board, and Bram lands on his rival. Castling, promotion, check and checkmate have their own scenes, and Orla's lantern glows on her side's turn. Tests check the scenes of 40 random games, and a browser test cuts a scene short at four moments and compares the board | Milestone 2, third item: capture zoom, tap to skip, and Full, Quick and Off |

@@ -1,17 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PAUSE_MS, createBoardSide } from './boardSide'
 import { createGame } from './game'
-import { moveMs, travelMs } from './moveTime'
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 function setUp(flips: boolean) {
   const game = createGame()
-  const side = createBoardSide(game)
+  const side = createBoardSide(game, (event) => (event.captured ? 900 : 400))
   side.getState().setFlips(flips)
   const { play, undo, restart } = game.getState()
-  return { game, side, play, undo, restart, bottom: () => side.getState().bottom }
+  return { side, play, undo, restart, bottom: () => side.getState().bottom }
 }
 const settle = () => vi.advanceTimersByTime(2000)
 
@@ -26,7 +25,7 @@ describe('the side at the bottom', () => {
   it('turns to the next player once the move has landed', () => {
     const { play, undo, bottom } = setUp(true)
     play('e2', 'e4')
-    vi.advanceTimersByTime(travelMs('p', 'e2', 'e4') + PAUSE_MS - 1)
+    vi.advanceTimersByTime(400 + PAUSE_MS - 1)
     expect(bottom()).toBe('w')
     vi.advanceTimersByTime(1)
     expect(bottom()).toBe('b')
@@ -69,14 +68,13 @@ describe('the side at the bottom', () => {
     expect(bottom()).toBe('w')
   })
 
-  it('waits longer for a move that takes a piece', () => {
-    const { game, play, bottom } = setUp(true)
+  it('waits for the whole scene, however long it takes', () => {
+    const { play, bottom } = setUp(true)
     play('e2', 'e4')
     play('d7', 'd5')
     settle()
     play('e4', 'd5')
-    const { events } = game.getState()
-    vi.advanceTimersByTime(moveMs(events[2]) + PAUSE_MS - 1)
+    vi.advanceTimersByTime(900 + PAUSE_MS - 1)
     expect(bottom()).toBe('w')
     vi.advanceTimersByTime(1)
     expect(bottom()).toBe('b')

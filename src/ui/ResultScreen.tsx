@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
+import { sceneMs } from '../board/choreographer'
 import type { Game, Result } from '../core/game'
-import { moveMs } from '../core/moveTime'
 import { Dialog } from './Dialog'
 import { PieceIcon } from './PieceIcon'
 import { resultText } from './statusText'
@@ -16,7 +16,7 @@ export function ResultScreen({ game }: { game: Game }) {
   useEffect(() => {
     if (!result) return
 
-    const wait = moveMs(events[events.length - 1]) + PAUSE_MS
+    const wait = sceneMs(events[events.length - 1]) + PAUSE_MS
     const timer = window.setTimeout(() => setOpened(result), wait)
     return () => window.clearTimeout(timer)
   }, [result, events])

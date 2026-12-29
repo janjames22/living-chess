@@ -1,53 +1,51 @@
-import type { Square } from 'chess.js'
+import type { Color, PieceSymbol, Square } from 'chess.js'
 import Phaser from 'phaser'
-import type { PlacedPiece } from '../core/game'
+import type { GameState, PlacedPiece } from '../core/game'
 import type { MoveEvent } from '../core/moveEvent'
-import { UNDO_MS, travelMs } from '../core/moveTime'
+import { BoardEffects } from './BoardEffects'
 import { drawCharacterTexture } from './characterTextures'
-import { cellOf, feetOf, feetWhileTurning, fileAndRank, fitBoard, type BoardLayout } from './layout'
+import { choreograph, lengthOf, slideScene, type Cue, type Effect, type Role } from './choreographer'
+import { feetOf, feetWhileTurning, fitBoard, type BoardLayout } from './layout'
 import { PuppetCharacter } from './PuppetCharacter'
 
-const PUFF_MS = 300
 const TURN_MS = 500
-const DUST = 0xfff6e3
-const DUST_EDGE = 0x7a5434
 
 // Drawing order. Characters lower on the screen stand in front of those above them
 const STANDING = 10
 const MOVING = 20
-const PUFF = 30
+const IN_FRONT = 30
 
-interface Step {
-  from: Square
-  to: Square
-}
+/** What the board needs to know to show a position. */
+export type Position = Pick<GameState, 'pieces' | 'turn' | 'result'>
+
+/** Who plays which role in a scene. */
+type Cast = Partial<Record<Role, PuppetCharacter>> & { mover: PuppetCharacter; moverOn: Square }
 
 /**
  * The characters on the board.
  *
- * chess.js decides where every piece stands. A move only acts out how the
+ * chess.js decides where every piece stands. A scene only acts out how the
  * characters get there, and always ends by showing the position chess.js
  * reached. So it can be cut short at any time and the board still ends up right.
  */
 export class BoardPieces {
   private readonly scene: Phaser.Scene
+  private readonly effects: BoardEffects
   private readonly stillness = window.matchMedia('(prefers-reduced-motion: reduce)')
   private layout: BoardLayout = fitBoard(0, 0)
-  /** Where the pieces stand once everything has stopped moving. */
-  private position: PlacedPiece[]
+  /** The position once everything has stopped moving. */
+  private position: Position
   private characters = new Map<Square, PuppetCharacter>()
-  /** Captured characters. They are gone by the end of the move. */
-  private fallen: PuppetCharacter[] = []
-  private readonly dust: Phaser.GameObjects.Group
+  /** Captured characters and fading copies. They are gone by the end of the scene. */
+  private leaving: PuppetCharacter[] = []
   private lifted: Square | null = null
+  private scenePlaying: Phaser.Tweens.Tween | null = null
   private turning: Phaser.Tweens.Tween | null = null
-  /** Counts what the board has started to act out, so that a move that was cut short stops there. */
-  private scenes = 0
 
-  constructor(scene: Phaser.Scene, position: PlacedPiece[]) {
+  constructor(scene: Phaser.Scene, position: Position) {
     this.scene = scene
     this.position = position
-    this.dust = scene.add.group()
+    this.effects = new BoardEffects(scene)
   }
 
   /** Draws the characters at a new size. Nothing shows until this has been called once. */
@@ -75,7 +73,7 @@ export class BoardPieces {
     const walk = (progress: number) => {
       for (const [square, character] of this.characters) {
         const { x, y } = feetWhileTurning(layout, square, progress)
-        character.standAt({ x, y }, STANDING + (y - layout.top) / layout.square - 1)
+        character.standAt({ x, y }, this.depthAt(y))
       }
     }
     walk(0)
@@ -99,86 +97,164 @@ export class BoardPieces {
   }
 
   /** Jumps to a position without acting, for a new game. */
-  show(position: PlacedPiece[]): void {
+  show(position: Position): void {
     this.position = position
     this.finish()
   }
 
-  /** Acts out one move. Each character crosses the board in its own way. */
-  act(event: MoveEvent, position: PlacedPiece[]): void {
+  /** Acts out one move. */
+  act(event: MoveEvent, position: Position): void {
     this.finish()
     this.position = position
+    this.dress(false)
 
-    const { captured } = event
-    const rival = captured && this.characters.get(captured.square)
-    if (captured && rival) {
-      this.characters.delete(captured.square)
-      this.fallen.push(rival)
-    }
-
-    const steps = stepsOf(event)
-    const movers = this.reassign(steps)
+    const { from, to, castle, captured, color } = event
+    const cast = this.cast(from, to, castle && { from: castle.rookFrom, to: castle.rookTo }, captured?.square)
     if (this.stillness.matches) {
-      void this.untilDone(movers.map((mover, i) => mover.slideTo(steps[i].to, UNDO_MS)))
+      this.perform(slideScene(event, false), cast)
       return
     }
 
-    const goesLeft = movers.map((mover, i) => this.feetOn(steps[i].to).x < mover.x)
-    movers.forEach((mover, i) => mover.face(goesLeft[i] ? 'left' : 'right'))
-    rival?.face(goesLeft[0] ? 'right' : 'left')
-
-    const travel = movers.map((mover, i) =>
-      mover.travelTo(steps[i].to, travelMs(mover.type, steps[i].from, steps[i].to)),
-    )
-    void this.untilDone(travel, captured && (() => {
-      this.puff(captured.square)
-      return [movers[0].play('attack'), rival?.play('defeat')]
-    }))
+    const king = position.pieces.find((piece) => piece.type === 'k' && piece.color !== color)
+    cast.king = king && this.characters.get(king.square)
+    this.perform(choreograph(event, king?.square ?? to), cast)
   }
 
   /** Slides the characters of a move back, after it has been taken back. */
-  takeBack(event: MoveEvent, position: PlacedPiece[]): void {
+  takeBack(event: MoveEvent, position: Position): void {
     this.finish()
     this.position = position
+    this.dress(false)
 
-    const { color, piece, captured } = event
-    const steps = stepsOf(event).map(({ from, to }) => ({ from: to, to: from }))
+    const { from, to, castle, captured, color, piece } = event
     // A pawn that had become another piece goes back as a pawn
-    this.place({ square: event.to, type: piece, color })
-    const movers = this.reassign(steps)
+    this.place({ square: to, type: piece, color })
+    const cast = this.cast(to, from, castle && { from: castle.rookTo, to: castle.rookFrom })
 
     // The captured character is back at once, and the other one slides off it
     if (captured) {
       const rival = color === 'w' ? 'b' : 'w'
       this.place({ square: captured.square, type: captured.piece, color: rival })
     }
-    void this.untilDone(movers.map((mover, i) => mover.slideTo(steps[i].to, UNDO_MS)))
+    this.perform(slideScene(event, true), cast)
   }
 
-  /** Waits for the actions, then the next ones, and ends on the real position. */
-  private async untilDone(
-    actions: Promise<void>[],
-    next?: () => (Promise<void> | undefined)[],
-  ): Promise<void> {
-    const scene = ++this.scenes
-    await Promise.all(actions)
-    if (scene !== this.scenes) return // something newer has started
-    if (next) {
-      await Promise.all(next())
-      if (scene !== this.scenes) return
+  /** Books the characters of a move on their new squares, and gives them their roles. */
+  private cast(from: Square, to: Square, rookStep?: { from: Square; to: Square }, rivalOn?: Square): Cast {
+    const rival = rivalOn && this.characters.get(rivalOn)
+    if (rival) {
+      this.characters.delete(rivalOn)
+      this.leaving.push(rival)
     }
-    this.showPosition()
+
+    const mover = this.characters.get(from)!
+    const rook = rookStep && this.characters.get(rookStep.from)
+    this.characters.delete(from)
+    if (rookStep) this.characters.delete(rookStep.from)
+    this.characters.set(to, mover)
+    if (rookStep && rook) this.characters.set(rookStep.to, rook)
+    return { mover, rook, rival: rival || undefined, moverOn: to }
   }
 
-  /** Books the moving characters on their new squares, and draws them in front. */
-  private reassign(steps: Step[]): PuppetCharacter[] {
-    const movers = steps.map(({ from }) => this.characters.get(from)!)
-    for (const { from } of steps) this.characters.delete(from)
-    movers.forEach((mover, i) => {
-      this.characters.set(steps[i].to, mover)
-      mover.setDepth(MOVING - i) // castling's rook passes behind the king
+  /** Plays a scene, then shows the real position. */
+  private perform(cues: Cue[], cast: Cast): void {
+    const end = lengthOf(cues)
+    let next = 0
+    const playUntil = (now: number) => {
+      while (next < cues.length && cues[next].at <= now) this.play(cues[next++], cast)
+      this.sortByDepth(cast)
+    }
+
+    playUntil(0)
+    this.scenePlaying = this.scene.tweens.addCounter({
+      from: 0,
+      to: end,
+      duration: end,
+      onUpdate: (clock) => playUntil(clock.getValue() ?? end),
+      onComplete: () => {
+        this.scenePlaying = null
+        this.showPosition() // the last dust may settle after the scene
+      },
     })
-    return movers
+  }
+
+  private play(cue: Cue, cast: Cast): void {
+    switch (cue.do) {
+      case 'face': {
+        const character = cast[cue.who]
+        const distance = character ? this.feetOn(cue.toward).x - character.ground.x : 0
+        if (Math.abs(distance) > 1) character?.face(distance < 0 ? 'left' : 'right')
+        break
+      }
+      case 'travel': {
+        // Around the king means towards the middle of the board: there is no room behind him
+        const inwards = this.feetOn(cue.to).y > this.layout.top + this.layout.size / 2 ? -1 : 1
+        const bend = cue.around ? inwards * 0.55 : 0
+        void cast[cue.who]?.travelTo(cue.to, cue.ms, { short: cue.short, bend })
+        break
+      }
+      case 'slide':
+        void cast[cue.who]?.slideTo(cue.to, cue.ms)
+        break
+      case 'play':
+        void cast[cue.who]?.play(cue.action)
+        break
+      case 'become': {
+        const { mover, moverOn } = cast
+        const piece = { type: cue.type, color: mover.color }
+        cast.mover = this.create(piece)
+        cast.mover.standAt(mover.ground, MOVING)
+        this.characters.set(moverOn, cast.mover)
+        mover.destroy()
+        break
+      }
+      case 'bolt': {
+        const { mover, rival } = cast
+        if (!rival) break
+        this.effects.bolt(mover.lantern, rival.heart, this.layout.square, mover.color, IN_FRONT, cue.ms)
+        break
+      }
+      case 'effect': {
+        const character = cast[cue.on]
+        if (character) this.playEffect(cue.effect, character, cue.ms)
+        break
+      }
+    }
+  }
+
+  private playEffect(effect: Effect, character: PuppetCharacter, ms: number): void {
+    const { effects } = this
+    const { square } = this.layout
+    const { ground, heart, color } = character
+
+    switch (effect) {
+      case 'dust':
+        return effects.dust(ground, square, this.depthAt(ground.y) + 0.4, ms)
+      case 'puff':
+        return effects.puff(ground, square, IN_FRONT, ms)
+      case 'hit':
+        return effects.hit(heart, square, IN_FRONT, ms)
+      case 'light':
+        return effects.light(character.lantern, square, color, this.depthAt(ground.y) - 0.1, ms)
+      case 'burst':
+        return effects.burst(heart, square, color, this.depthAt(ground.y) - 0.1, ms)
+      case 'afterimage':
+        this.leaving.push(character.leaveCopy(ms))
+        return
+      case 'shake':
+        return effects.shake(ms)
+    }
+  }
+
+  /** Characters lower on the screen are in front, also on their way. A leaping knight is in front of everyone. */
+  private sortByDepth({ mover, rook, rival }: Cast): void {
+    mover.setDepth(mover.type === 'n' ? MOVING : this.depthAt(mover.ground.y) + 0.2)
+    rook?.setDepth(this.depthAt(rook.ground.y) + 0.1)
+    rival?.setDepth(this.depthAt(rival.ground.y))
+  }
+
+  private depthAt(y: number): number {
+    return STANDING + (y - this.layout.top) / Math.max(1, this.layout.square) - 1
   }
 
   /** Jumps to the end of whatever is moving. */
@@ -188,26 +264,26 @@ export class BoardPieces {
   }
 
   private stop(): void {
-    this.scenes++
+    this.scenePlaying?.stop()
+    this.scenePlaying = null
     this.turning?.stop()
     this.turning = null
-    for (const character of [...this.characters.values(), ...this.fallen]) character.skip()
-    this.scene.tweens.killTweensOf(this.dust.getChildren())
-    this.dust.clear(true, true)
+    this.effects.clear()
   }
 
   /** Puts every character where chess.js says it stands. */
   private showPosition(): void {
-    for (const character of this.fallen) character.destroy()
-    this.fallen = []
+    for (const character of this.leaving) character.destroy()
+    this.leaving = []
 
-    const occupied = new Set(this.position.map(({ square }) => square))
+    const occupied = new Set(this.position.pieces.map(({ square }) => square))
     for (const [square, character] of this.characters) {
       if (occupied.has(square)) continue
       character.destroy()
       this.characters.delete(square)
     }
-    for (const piece of this.position) this.place(piece)
+    for (const piece of this.position.pieces) this.place(piece)
+    this.dress(true)
   }
 
   /** Stands one character on its square, with a new one if another piece stood there. */
@@ -216,13 +292,29 @@ export class BoardPieces {
     let character = this.characters.get(square)
     if (character?.type !== type || character.color !== color) {
       character?.destroy()
-      character = new PuppetCharacter(this.scene, piece, this.layout.square, (to) => this.feetOn(to))
+      character = this.create(piece)
       this.characters.set(square, character)
     }
 
-    const { file, rank } = fileAndRank(square)
-    character.standAt(this.feetOn(square), STANDING + cellOf(this.layout, file, rank).row)
+    const feet = this.feetOn(square)
+    character.standAt(feet, this.depthAt(feet.y))
     if (square === this.lifted) character.raise(this.liftOf(square), true)
+  }
+
+  private create(piece: { type: PieceSymbol; color: Color }): PuppetCharacter {
+    return new PuppetCharacter(this.scene, piece, this.layout.square, (to) => this.feetOn(to))
+  }
+
+  /** Lights the lanterns of the side to move. Once a scene has ended, a king who is mated kneels. */
+  private dress(ended: boolean): void {
+    const { turn, result } = this.position
+    for (const character of this.characters.values()) {
+      const theirTurn = character.color === turn
+      character.dress({
+        glowing: theirTurn && !result,
+        beaten: ended && theirTurn && result?.reason === 'checkmate',
+      })
+    }
   }
 
   private feetOn(square: Square): { x: number; y: number } {
@@ -232,39 +324,4 @@ export class BoardPieces {
   private liftOf(square: Square): number {
     return this.feetOn(square).y - feetOf(this.layout, square, true).y
   }
-
-  /** A captured character vanishes in a puff of dust. */
-  private puff(square: Square): void {
-    const { x, y } = feetOf(this.layout, square, false)
-    const size = this.layout.square
-    const clouds = 7
-
-    for (let i = 0; i < clouds; i++) {
-      const angle = (i / clouds) * Math.PI * 2
-      const middle = { x, y: y - size * 0.4 }
-      const reach = { x: Math.cos(angle) * size, y: Math.sin(angle) * size }
-      const cloud = this.scene.add
-        .circle(middle.x + reach.x * 0.2, middle.y + reach.y * 0.2, size * 0.17, DUST)
-        .setStrokeStyle(size * 0.03, DUST_EDGE)
-        .setDepth(PUFF)
-      this.dust.add(cloud)
-      this.scene.tweens.add({
-        targets: cloud,
-        x: middle.x + reach.x * 0.5,
-        y: middle.y + reach.y * 0.4,
-        scale: 0.3,
-        alpha: 0,
-        duration: PUFF_MS,
-        ease: 'Quad.easeOut',
-        onComplete: () => cloud.destroy(),
-      })
-    }
-  }
-}
-
-/** The characters a move takes across the board: one, or two when castling. */
-function stepsOf({ from, to, castle }: MoveEvent): Step[] {
-  return castle
-    ? [{ from, to }, { from: castle.rookFrom, to: castle.rookTo }]
-    : [{ from, to }]
 }

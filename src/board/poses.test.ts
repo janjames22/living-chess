@@ -1,12 +1,11 @@
 import type { PieceSymbol } from 'chess.js'
 import { describe, expect, it } from 'vitest'
-import { moveMs, travelMs } from '../core/moveTime'
 import { CHARACTERS } from './pieceArt'
-import { REST, actionPose, travelPose, wayCovered, type Pose } from './poses'
+import { BEATEN, REST, actionPose, travelPose, wayCovered, type Pose } from './poses'
 
 const PIECES: PieceSymbol[] = ['p', 'n', 'b', 'r', 'q', 'k']
 const MOMENTS = Array.from({ length: 41 }, (_, i) => i / 40)
-const ACTIONS = ['attack', 'hurt', 'special'] as const
+const ACTIONS = ['attack', 'hurt', 'special', 'land', 'rise', 'yield', 'defeat'] as const
 
 function expectRest(pose: Pose): void {
   for (const key of ['hop', 'lean', 'shift', 'width', 'height', 'alpha'] as const) {
@@ -16,6 +15,12 @@ function expectRest(pose: Pose): void {
     for (const value of [turn, x, y]) expect(value, name).toBeCloseTo(0)
   }
 }
+
+it('leaves a beaten king without his crown', () => {
+  expect(actionPose('k', 'yield', 1)).toEqual(BEATEN)
+  expectRest(actionPose('k', 'yield', 0))
+  expect(BEATEN.parts.crown?.y).toBeGreaterThan(40)
+})
 
 describe.each(PIECES)('the character for %s', (piece) => {
   it('sets off from rest, only goes forwards and arrives at rest', () => {
@@ -30,11 +35,14 @@ describe.each(PIECES)('the character for %s', (piece) => {
     }
   })
 
-  it('starts and ends every action at rest', () => {
-    for (const action of ACTIONS) {
+  it('starts and ends its actions at rest', () => {
+    for (const action of ['attack', 'hurt', 'land'] as const) {
       expectRest(actionPose(piece, action, 0))
       expectRest(actionPose(piece, action, 1))
     }
+    expectRest(actionPose(piece, 'special', 0))
+    if (piece !== 'p') expectRest(actionPose(piece, 'special', 1)) // the pawn stays on his knees
+    expectRest(actionPose(piece, 'rise', 1))
   })
 
   it('is gone at the end of its defeat', () => {
@@ -45,7 +53,9 @@ describe.each(PIECES)('the character for %s', (piece) => {
     const names = CHARACTERS[piece].map(({ name }) => name)
     const poses = MOMENTS.flatMap((t) => [
       travelPose(piece, t, 3),
-      ...ACTIONS.map((action) => actionPose(piece, action, t)),
+      ...ACTIONS.filter((action) => action !== 'yield' || piece === 'k').map((action) =>
+        actionPose(piece, action, t),
+      ),
     ])
     for (const pose of poses) {
       expect(pose.hop).toBeGreaterThanOrEqual(-0.001)
@@ -65,18 +75,4 @@ it('leaps over other characters with the knight only', () => {
   const highest = (piece: PieceSymbol) => Math.max(...MOMENTS.map((t) => travelPose(piece, t, 3).hop))
   expect(highest('n')).toBeGreaterThan(100)
   for (const piece of PIECES.filter((p) => p !== 'n')) expect(highest(piece)).toBeLessThan(15)
-})
-
-it('takes 350 to 900 ms to cross the board, and never more than 1.8 seconds for a capture', () => {
-  for (const piece of PIECES) {
-    for (const to of ['a2', 'b2', 'a8', 'h8', 'c1'] as const) {
-      const ms = travelMs(piece, 'a1', to)
-      expect(ms).toBeGreaterThanOrEqual(350)
-      expect(ms).toBeLessThanOrEqual(900)
-
-      const captured = { piece: 'p', square: to } as const
-      const event = { san: '', color: 'w', piece, from: 'a1', to, bigPawn: false, outcome: 'none' } as const
-      expect(moveMs({ ...event, captured })).toBeLessThan(1800)
-    }
-  }
 })

@@ -1,10 +1,12 @@
 import type { Color } from 'chess.js'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Game } from './game'
-import { UNDO_MS, moveMs } from './moveTime'
+import type { MoveEvent } from './moveEvent'
 
 /** Time to look at the board after a move has ended, before it turns. */
 export const PAUSE_MS = 250
+/** The same after a move is taken back, which takes a quarter of a second. */
+const PAUSE_AFTER_UNDO_MS = 500
 
 export interface BoardSideState {
   /** The players want the board to turn to whoever plays next. */
@@ -16,8 +18,11 @@ export interface BoardSideState {
 
 export type BoardSide = StoreApi<BoardSideState>
 
-/** Decides which side sits at the bottom while two people share one phone. */
-export function createBoardSide(game: Game): BoardSide {
+/**
+ * Decides which side sits at the bottom while two people share one phone.
+ * `sceneMs` says how long the board takes to act out a move.
+ */
+export function createBoardSide(game: Game, sceneMs: (event: MoveEvent) => number): BoardSide {
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const side = createStore<BoardSideState>()((set) => ({
@@ -42,8 +47,8 @@ export function createBoardSide(game: Game): BoardSide {
     if (state.events === before.events) return
     const { events } = state
     if (events.length === 0) follow(0)
-    else if (events.length < before.events.length) follow(UNDO_MS + PAUSE_MS)
-    else follow(moveMs(events[events.length - 1]) + PAUSE_MS)
+    else if (events.length < before.events.length) follow(PAUSE_AFTER_UNDO_MS)
+    else follow(sceneMs(events[events.length - 1]) + PAUSE_MS)
   })
 
   return side

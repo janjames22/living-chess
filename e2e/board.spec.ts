@@ -19,6 +19,11 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId('board')).toHaveAttribute('data-ready', 'true')
 })
 
+/** The position before the last move. */
+function before(chess: Chess): string {
+  return chess.history({ verbose: true }).at(-1)!.before
+}
+
 test.afterEach(() => {
   expect(problems).toEqual([])
 })
@@ -137,6 +142,36 @@ test.describe('playing', () => {
     const still = await moment()
     await page.waitForTimeout(400)
     expect(await moment()).toBe(still)
+  })
+
+  test('a scene ends on the same board when it is watched, cut short or skipped', async ({ page }) => {
+    const chess = new Chess()
+    const still = async () => {
+      await holdStill(page)
+      const picture = await page.getByTestId('board').screenshot()
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      return picture.toString('base64')
+    }
+    await play(page, chess, 'a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2')
+
+    // The longest scene there is: a fight, then a promotion
+    await play(page, chess, 'b7a8q')
+    await page.waitForTimeout(2600)
+    const watched = await still()
+
+    for (const ms of [50, 500, 900, 1300]) {
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await play(page, new Chess(before(chess)), 'b7a8q')
+      await page.waitForTimeout(ms)
+      // Turning the phone, or any other new size, ends the scene
+      await page.setViewportSize({ width: 360, height: 600 })
+      await page.setViewportSize({ width: 360, height: 640 })
+      expect(await still(), `cut short after ${ms} ms`).toBe(watched)
+    }
+
+    await page.reload() // no scene at all
+    await expect(page.getByTestId('board')).toHaveAttribute('data-ready', 'true')
+    expect(await still()).toBe(watched)
   })
 
   test('undo gives a captured piece back', async ({ page }) => {

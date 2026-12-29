@@ -52,7 +52,7 @@ export class BoardScene extends Phaser.Scene {
     this.fileLabels = FILES.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
     this.rankLabels = RANKS.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
 
-    this.pieces = new BoardPieces(this, this.session.getState().pieces)
+    this.pieces = new BoardPieces(this, this.session.getState())
     this.drawBoard()
 
     this.listenForTaps()
@@ -84,11 +84,11 @@ export class BoardScene extends Phaser.Scene {
 
       const added = state.events.length - before.events.length
       if (added === 1) {
-        this.pieces.act(state.events[state.events.length - 1], state.pieces)
+        this.pieces.act(state.events[state.events.length - 1], state)
       } else if (added === -1) {
-        this.pieces.takeBack(before.events[before.events.length - 1], state.pieces)
+        this.pieces.takeBack(before.events[before.events.length - 1], state)
       } else {
-        this.pieces.show(state.pieces)
+        this.pieces.show(state)
       }
     })
   }

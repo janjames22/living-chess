@@ -23,7 +23,10 @@ export const ACTION_MS: Record<Exclude<Action, 'rest' | 'move'>, number> = {
   attack: 450,
   hurt: 300,
   defeat: 400,
-  special: 700,
+  special: 600,
+  land: 140,
+  rise: 350,
+  yield: 800,
 }
 
 const TAKE_OFF = 0.3 // the knight gallops first, then leaps
@@ -138,7 +141,10 @@ export function travelPose(piece: PieceSymbol, t: number, squares: number): Pose
   }
 }
 
-/** The pose at time `t` of an action. All but defeat end at rest. */
+/** How a king stands who has lost: on his knees, with his crown on the ground. */
+export const BEATEN: Pose = yieldPose(1)
+
+/** The pose at time `t` of an action. Defeat and yield end as they are, the others at rest. */
 export function actionPose(piece: PieceSymbol, action: Exclude<Action, 'move'>, t: number): Pose {
   switch (action) {
     case 'rest':
@@ -151,6 +157,14 @@ export function actionPose(piece: PieceSymbol, action: Exclude<Action, 'move'>, 
       const jolt = Math.sin(t * Math.PI)
       return { ...REST, lean: jolt * -20, shift: jolt * -8, width: 1 - jolt * 0.08, height: 1 + jolt * 0.05 }
     }
+    case 'land': {
+      const squash = Math.sin(t * Math.PI)
+      return { ...REST, width: 1 + squash * 0.1, height: 1 - squash * 0.12 }
+    }
+    case 'rise':
+      return { ...REST, height: 0.5 + 0.5 * smooth(t) + Math.sin(t * Math.PI) * 0.12, width: 1.15 - 0.15 * smooth(t) }
+    case 'yield':
+      return yieldPose(t)
     case 'defeat': {
       const fall = 1 - (1 - t) ** 2
       return {
@@ -198,8 +212,10 @@ function specialPose(piece: PieceSymbol, t: number): Pose {
   const under = fadeInOut(t)
 
   switch (piece) {
-    case 'p': // kneels
-      return { ...REST, height: 1 - under * 0.2, width: 1 + under * 0.08, parts: { head: { turn: under * 14, y: under * 4 } } }
+    case 'p': { // kneels, and stays down until he becomes the new piece
+      const down = smooth(t)
+      return { ...REST, height: 1 - down * 0.3, width: 1 + down * 0.1, parts: { head: { turn: down * 14, y: down * 4 } } }
+    }
     case 'n': // rears up
       return {
         ...REST,
@@ -219,6 +235,22 @@ function specialPose(piece: PieceSymbol, t: number): Pose {
         lean: under * -7,
         parts: { arm: { turn: under * -35, x: under * -10, y: under * -14 }, crown: { turn: under * 10, y: under * 4 }, head: { turn: Math.sin(t * 6 * Math.PI) * under * 5 } },
       }
+  }
+}
+
+function yieldPose(t: number): Pose {
+  const down = smooth(t / 0.5)
+  const away = smooth((t - 0.35) / 0.65)
+  return {
+    ...REST,
+    height: 1 - down * 0.22,
+    lean: down * 9,
+    parts: {
+      head: { turn: down * 14, y: down * 3 },
+      crown: { turn: away * 24, x: away * 25, y: away * 52 - Math.sin(away * Math.PI) * 14 },
+      arm: { turn: down * -12, x: away * -14 },
+      cape: { turn: down * 6 },
+    },
   }
 }
 

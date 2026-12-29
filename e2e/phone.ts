@@ -57,7 +57,7 @@ export async function holdStill(page: Page): Promise<void> {
 /** Waits until the pieces on screen stand where chess.js says they do. */
 export async function expectBoard(page: Page, start: Photo, chess: Chess): Promise<void> {
   await expect
-    .poll(async () => readPieces(await photograph(page), start))
+    .poll(async () => readPieces(await photograph(page), start, chess))
     .toEqual(expectedPieces(chess))
 }
 
@@ -104,9 +104,14 @@ export async function photograph(page: Page): Promise<Photo> {
  * key. Gives a board like chess.js does: capitals are White, dots are empty.
  *
  * The starting position has no White queen or Black king on a dark square, and
- * no Black queen or White king on a light one, so it can't recognise those.
+ * no Black queen or White king on a light one, so it can't recognise those. Nor
+ * can it recognise a king who is mated, because he kneels: it only sees that
+ * somebody is there.
  */
-function readPieces(photo: Photo, start: Photo): string[] {
+function readPieces(photo: Photo, start: Photo, chess: Chess): string[] {
+  const [beaten] = chess.isCheckmate()
+    ? chess.findPiece({ type: 'k', color: chess.turn() })
+    : []
   const startingPieces = piecesOf(new Chess())
 
   return RANKS_FROM_TOP.map((rankName) =>
@@ -121,6 +126,7 @@ function readPieces(photo: Photo, start: Photo): string[] {
           best = { name: startingPieces.get(known) ?? '.', difference }
         }
       }
+      if (square === beaten && best.name !== '.') return chess.turn() === 'w' ? 'K' : 'k'
       return best.name
     }).join(' '),
   )

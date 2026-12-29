@@ -16,7 +16,7 @@ function createStorage(text?: string) {
 
 function openApp(storage: Storage | (() => Storage)) {
   const game = createGame()
-  const side = createBoardSide(game)
+  const side = createBoardSide(game, () => 0)
   keepGame(game, side, typeof storage === 'function' ? storage : () => storage)
   const play = (moves: string) => {
     for (const move of moves.split(' ')) {

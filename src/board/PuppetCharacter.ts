@@ -1,13 +1,15 @@
 import type { Color, PieceSymbol, Square } from 'chess.js'
 import Phaser from 'phaser'
-import type { Action, CharacterView } from './CharacterView'
+import type { Action, CharacterView, Route } from './CharacterView'
 import { CHARACTER_TEXTURE, frameName, originOf } from './characterTextures'
 import { CHARACTERS, FEET, baseOf, type Part } from './pieceArt'
-import { ACTION_MS, REST, actionPose, travelPose, wayCovered, type Pose } from './poses'
+import { ACTION_MS, BEATEN, REST, actionPose, travelPose, wayCovered, type Pose } from './poses'
 
 const BREATH_MS = 2600
 const HOP_MS = 110 // picking a character up or putting it down
 const SHADOW = 0x1e1b2e
+const LANTERN = { x: 77, y: 26 } // Orla's, in units
+const LANTERN_GLOW = { w: 0xffc63d, b: 0x5fe8d2 }
 
 interface Point {
   x: number
@@ -33,6 +35,9 @@ export class PuppetCharacter implements CharacterView {
   /** The outlines go behind the base and the painted parts in front, so each has a layer. */
   private readonly layers: Phaser.GameObjects.Container[]
   private readonly parts: { part: Part; images: Phaser.GameObjects.Image[] }[]
+  /** The light around Orla's lantern. */
+  private readonly glow: Phaser.GameObjects.Arc | null
+  private resting: Pose = REST
   private pose: Pose = REST
   private side = 1
   private raised = 0
@@ -61,6 +66,14 @@ export class PuppetCharacter implements CharacterView {
     this.layers = [0, 1].map((layer) =>
       scene.add.container(0, (FEET / 100 - 1) * size, images.map((entry) => entry.images[layer])),
     )
+    this.glow =
+      this.type === 'b'
+        ? scene.add
+            .circle(0, 0, size * 0.15, LANTERN_GLOW[this.color], 0.55)
+            .setStrokeStyle(size * 0.1, LANTERN_GLOW[this.color], 0.25)
+            .setVisible(false)
+        : null
+    if (this.glow) this.layers[0].addAt(this.glow, 0)
     this.body = scene.add.container(0, 0, [
       this.draw(base, 'outline').setPosition(baseAt.x, baseAt.y),
       this.layers[0],
@@ -87,14 +100,18 @@ export class PuppetCharacter implements CharacterView {
     return this.run(ACTION_MS[action], (t) => this.apply(actionPose(this.type, action, t)))
   }
 
-  travelTo(square: Square, ms: number): Promise<void> {
+  travelTo(square: Square, ms: number, { short = 0, bend = 0 }: Route = {}): Promise<void> {
     const from = { x: this.root.x, y: this.root.y }
-    const to = this.feetOn(square)
-    const squares = Math.hypot(to.x - from.x, to.y - from.y) / this.size
+    const end = this.feetOn(square)
+    const whole = Math.hypot(end.x - from.x, end.y - from.y) / this.size
+    const squares = Math.max(0, whole - short)
+    const part = whole > 0 ? squares / whole : 0
+    const to = { x: from.x + (end.x - from.x) * part, y: from.y + (end.y - from.y) * part }
 
     return this.run(ms, (t) => {
       const way = wayCovered(this.type, t)
-      this.root.setPosition(from.x + (to.x - from.x) * way, from.y + (to.y - from.y) * way)
+      const aside = Math.sin(way * Math.PI) * bend * this.size
+      this.root.setPosition(from.x + (to.x - from.x) * way, from.y + (to.y - from.y) * way + aside)
       this.apply(travelPose(this.type, t, squares))
     })
   }
@@ -123,15 +140,49 @@ export class PuppetCharacter implements CharacterView {
     this.side = 1
     this.root.setPosition(x, y).setDepth(depth)
     this.raised = 0
-    this.apply(REST)
+    this.apply(this.resting)
+  }
+
+  /** How the character looks between moves: Orla's lantern on her turn, or a beaten king. */
+  dress({ glowing, beaten }: { glowing: boolean; beaten: boolean }): void {
+    this.glow?.setVisible(glowing)
+    const resting = beaten && this.type === 'k' ? BEATEN : REST
+    if (resting === this.resting) return
+    this.resting = resting
+    if (!this.playing) this.apply(resting)
+  }
+
+  /** A fading copy, in the same pose. Destroy it when it is gone. */
+  leaveCopy(ms: number): PuppetCharacter {
+    const copy = new PuppetCharacter(this.scene, this, this.size, this.feetOn)
+    const pose = this.pose
+    copy.side = this.side
+    copy.root.setPosition(this.root.x, this.root.y).setDepth(this.root.depth - 0.5)
+    void copy.run(ms, (t) => copy.apply({ ...pose, alpha: 0.45 * (1 - t) }))
+    return copy
   }
 
   setDepth(depth: number): void {
     this.root.setDepth(depth)
   }
 
-  get x(): number {
-    return this.root.x
+  /** Where the feet are on the ground, even in the middle of a leap. */
+  get ground(): Point {
+    return { x: this.root.x, y: this.root.y }
+  }
+
+  /** The middle of the figure, where a blow lands. */
+  get heart(): Point {
+    return { x: this.root.x, y: this.root.y + this.body.y - this.size * 0.45 }
+  }
+
+  /** The tip of the raised hand: Orla's lantern. */
+  get lantern(): Point {
+    const unit = this.size / 100
+    return {
+      x: this.root.x + (LANTERN.x - 50) * unit * this.side,
+      y: this.root.y + this.body.y + (LANTERN.y - 100) * unit,
+    }
   }
 
   /** Raises the character off the board while the player holds it. */
@@ -160,8 +211,9 @@ export class PuppetCharacter implements CharacterView {
     // Neighbours breathe at different moments
     const moment = (time / BREATH_MS) * Math.PI * 2 + this.root.x * 1.7 + this.root.y * 2.3
     const breath = still ? 0 : Math.sin(moment)
+    const { width, height } = this.resting
     for (const layer of this.layers) {
-      layer.setScale((1 - breath * 0.012) * this.side, 1 + breath * 0.022)
+      layer.setScale(width * (1 - breath * 0.012) * this.side, height * (1 + breath * 0.022))
     }
   }
 
@@ -211,6 +263,12 @@ export class PuppetCharacter implements CharacterView {
       const { turn = 0, x = 0, y = 0 } = pose.parts[part.name] ?? {}
       const joint = this.offsetOf(part.joint, { x: 50, y: FEET })
       for (const image of images) image.setPosition(joint.x + x * unit, joint.y + y * unit).setAngle(turn)
+
+      if (this.glow && part.name === 'arm') {
+        const reach = this.offsetOf(LANTERN, part.joint)
+        const { x: right, y: down } = new Phaser.Math.Vector2(reach).rotate(Phaser.Math.DegToRad(turn))
+        this.glow.setPosition(joint.x + x * unit + right, joint.y + y * unit + down)
+      }
     }
   }
 

@@ -43,13 +43,16 @@ interface Hand {
 export interface GameState extends Position, Hand {
   /** Every move so far, in order. The board acts out the ones it has not shown. */
   events: MoveEvent[]
+  /** The side that taps on this phone move, or both. The bot has the other seat. */
+  taps: Color | 'both'
+  giveTaps(taps: Color | 'both'): void
   /**
    * Makes a move if chess.js allows it. Every move goes through here, from
    * this phone, the bot or an online rival. A pawn that reaches the last row
    * needs `promotion`; without it the move is refused.
    */
   play(from: Square, to: Square, promotion?: PieceSymbol): boolean
-  /** A tap on a square: picks a piece up, puts it down, or moves it there. */
+  /** A tap on a square: picks a piece up, puts it down, or moves it there. Only on your own turn. */
   tap(square: Square): void
   /** Makes the waiting pawn move, with the piece the player chose. */
   promote(piece: PieceSymbol): void
@@ -66,7 +69,7 @@ export type Game = StoreApi<GameState>
 const EMPTY_HAND: Hand = { selected: null, targets: [], promoting: null }
 
 /**
- * One game for two people taking turns.
+ * One game. At first, taps on this phone move both sides.
  *
  * `startFen` is for tests and custom positions. Never use it to restore a
  * saved game: a FEN forgets earlier moves, so repetition draws would be missed.
@@ -78,6 +81,11 @@ export function createGame(startFen?: string): Game {
     ...readPosition(chess),
     ...EMPTY_HAND,
     events: [],
+    taps: 'both',
+
+    giveTaps(taps) {
+      set({ ...EMPTY_HAND, taps })
+    },
 
     play(from, to, promotion) {
       if (get().result) return false
@@ -96,8 +104,8 @@ export function createGame(startFen?: string): Game {
     },
 
     tap(square) {
-      const { pieces, turn, selected, targets, result, play, putDown } = get()
-      if (result) return
+      const { pieces, turn, taps, selected, targets, result, play, putDown } = get()
+      if (result || (taps !== 'both' && taps !== turn)) return
 
       const piece = pieces.find((p) => p.square === square)
       if (piece?.color === turn && square !== selected) {

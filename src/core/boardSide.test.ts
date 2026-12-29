@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PAUSE_MS, createBoardSide } from './boardSide'
 import { createGame } from './game'
+import { createMatch } from './match'
 import { createStage } from './stage'
 
 beforeEach(() => void vi.useFakeTimers())
@@ -8,11 +9,12 @@ afterEach(() => void vi.useRealTimers())
 
 function setUp(flips: boolean) {
   const game = createGame()
+  const match = createMatch(game)
   const stage = createStage(game, (event) => (event.captured ? 900 : 400))
-  const side = createBoardSide(game, stage)
+  const side = createBoardSide(game, stage, match)
   side.getState().setFlips(flips)
   const { play, undo, restart } = game.getState()
-  return { side, stage, play, undo, restart, bottom: () => side.getState().bottom }
+  return { side, stage, match, play, undo, restart, bottom: () => side.getState().bottom }
 }
 const settle = () => vi.advanceTimersByTime(2000)
 
@@ -78,6 +80,20 @@ describe('the side at the bottom', () => {
     expect(bottom()).toBe('b')
 
     restart()
+    expect(bottom()).toBe('w')
+  })
+
+  it('always is yours against the bot, whatever Flip says', () => {
+    const { match, side, play, bottom } = setUp(true)
+    match.getState().start({ rival: 'bot', level: 1, you: 'b' })
+    expect(bottom()).toBe('b')
+    play('e2', 'e4')
+    play('e7', 'e5')
+    settle()
+    side.getState().setFlips(false)
+    expect(bottom()).toBe('b')
+
+    match.getState().start({ rival: 'friend', level: 1, you: 'b' })
     expect(bottom()).toBe('w')
   })
 

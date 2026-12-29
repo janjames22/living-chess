@@ -45,3 +45,20 @@ export function toMoveEvent(move: Move, outcome: Outcome): MoveEvent {
 
   return event
 }
+
+/** A move in a few letters, like "e2e4", or "a7a8n" for a pawn that became a knight. */
+export function writeMove({
+  from,
+  to,
+  promotion = '',
+}: Pick<MoveEvent, 'from' | 'to'> & { promotion?: string }): string {
+  return from + to + promotion
+}
+
+export function readMove(text: string): { from: Square; to: Square; promotion?: PieceSymbol } {
+  return {
+    from: text.slice(0, 2) as Square,
+    to: text.slice(2, 4) as Square,
+    promotion: text[4] as PieceSymbol | undefined,
+  }
+}

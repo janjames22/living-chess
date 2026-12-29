@@ -9,6 +9,19 @@ describe('statusText', () => {
     expect(statusText({ turn: 'b', inCheck: true, result: null })).toBe("Check! Black's turn")
   })
 
+  it('speaks to you when you play the bot', () => {
+    const playing = { inCheck: false, result: null }
+    expect(statusText({ ...playing, turn: 'b' }, 'b')).toBe('Your turn')
+    expect(statusText({ ...playing, turn: 'w' }, 'b')).toBe('Bot is thinking…')
+    expect(statusText({ turn: 'w', inCheck: true, result: null }, 'w')).toBe('Check! Your turn')
+    expect(statusText({ turn: 'w', inCheck: true, result: null }, 'b')).toBe("Check! Bot's turn")
+    const mate: Result = { winner: 'w', reason: 'checkmate' }
+    expect(statusText({ turn: 'b', inCheck: true, result: mate }, 'w')).toBe('Checkmate! You win')
+    expect(statusText({ turn: 'b', inCheck: true, result: mate }, 'b')).toBe('Checkmate! Bot wins')
+    expect(resultText(mate, 'b', 'w').title).toBe('You win!')
+    expect(resultText(mate, 'b', 'b').title).toBe('Bot wins!')
+  })
+
   it.each<[Result, string]>([
     [{ winner: 'w', reason: 'checkmate' }, 'Checkmate! White wins'],
     [{ winner: 'b', reason: 'checkmate' }, 'Checkmate! Black wins'],

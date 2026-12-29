@@ -83,8 +83,11 @@ test.describe('playing', () => {
     await tap(page, 'b2')
     await expect(status).toHaveText('Checkmate! White wins')
 
-    // No question this time: there is no game left to lose
+    // There is no game left to lose, so there is no warning
     await page.getByRole('button', { name: 'New game' }).click()
+    const newGame = page.getByRole('dialog', { name: 'New game' })
+    await expect(newGame).not.toContainText('will be lost')
+    await newGame.getByRole('button', { name: 'Start' }).click()
     await expect(status).toHaveText("White's turn")
     await expectBoard(page, start, new Chess())
   })
@@ -273,19 +276,20 @@ test.describe('playing', () => {
     await expectBoard(page, start, new Chess())
   })
 
-  test('a new game asks first when a game is still going', async ({ page }) => {
+  test('a new game warns first when a game is still going', async ({ page }) => {
     const start = await photograph(page)
     const chess = new Chess()
     await play(page, chess, 'e2e4 e7e5')
 
-    const question = page.getByRole('dialog', { name: 'Start a new game?' })
+    const question = page.getByRole('dialog', { name: 'New game' })
     await page.getByRole('button', { name: 'New game' }).click()
+    await expect(question).toContainText('The game you are playing will be lost.')
     await question.getByRole('button', { name: 'Keep playing' }).click()
     await expect(question).toBeHidden()
     await expectBoard(page, start, chess)
 
     await page.getByRole('button', { name: 'New game' }).click()
-    await question.getByRole('button', { name: 'New game' }).click()
+    await question.getByRole('button', { name: 'Start' }).click()
     await expect(question).toBeHidden()
     await expect(page.getByRole('status')).toHaveText("White's turn")
     await expectBoard(page, start, new Chess())
@@ -349,7 +353,7 @@ test.describe('playing', () => {
 
     // A new game replaces the old one
     await app.getByRole('button', { name: 'New game' }).click()
-    await app.getByRole('dialog').getByRole('button', { name: 'New game' }).click()
+    await app.getByRole('dialog').getByRole('button', { name: 'Start' }).click()
     app = await reopen(app)
     await expect(app.getByRole('button', { name: 'Undo' })).toBeDisabled()
     await expectBoard(app, start, new Chess())

@@ -1,13 +1,15 @@
-import type { PieceSymbol, Square } from 'chess.js'
 import type { BoardSide } from './boardSide'
 import type { Game } from './game'
+import { LEVELS, type Match, type Setup } from './match'
+import { readMove, writeMove } from './moveEvent'
 
-const KEY = 'living-chess/friend-game'
+const KEY = 'living-chess/friend-game' // from before there was a bot. It now holds either kind of game
 const VERSION = 1 // raise it when an older app's save can no longer be read
 
-interface SavedGame {
+/** Games from before the bot came have no setup. They are between friends. */
+interface SavedGame extends Partial<Setup> {
   version: number
-  /** Every move in order, like "e2e4", or "a7a8n" for a pawn that became a knight. */
+  /** Every move in order, like "e2e4". */
   moves: string[]
   flips: boolean
 }
@@ -21,19 +23,24 @@ interface SavedGame {
 export function keepGame(
   game: Game,
   side: BoardSide,
+  match: Match,
   openStorage: () => Storage = () => window.localStorage,
 ): void {
   try {
-    restore(game, side, openStorage().getItem(KEY))
+    restore(openStorage().getItem(KEY), game, side, match)
   } catch {
     // Nothing readable was saved. Keep the moves that did come back
   }
 
   const save = () => {
+    const { rival, level, you } = match.getState()
     const saved: SavedGame = {
       version: VERSION,
-      moves: game.getState().events.map(({ from, to, promotion = '' }) => from + to + promotion),
+      moves: game.getState().events.map(writeMove),
       flips: side.getState().flips,
+      rival,
+      level,
+      you,
     }
     try {
       openStorage().setItem(KEY, JSON.stringify(saved))
@@ -48,19 +55,23 @@ export function keepGame(
   side.subscribe((state, before) => {
     if (state.flips !== before.flips) save()
   })
+  match.subscribe(save)
 }
 
 /** Plays the saved moves again, so chess.js also knows about repeated positions. */
-function restore(game: Game, side: BoardSide, text: string | null): void {
+function restore(text: string | null, game: Game, side: BoardSide, match: Match): void {
   if (!text) return
 
   const saved = JSON.parse(text) as SavedGame
   if (saved.version !== VERSION) return
 
+  match.getState().seat({
+    rival: saved.rival === 'bot' ? 'bot' : 'friend',
+    level: LEVELS.find((level) => level === saved.level) ?? match.getState().level,
+    you: saved.you === 'b' ? 'b' : 'w',
+  })
   for (const move of saved.moves) {
-    const from = move.slice(0, 2) as Square
-    const to = move.slice(2, 4) as Square
-    const promotion = move[4] as PieceSymbol | undefined
+    const { from, to, promotion } = readMove(move)
     if (!game.getState().play(from, to, promotion)) break
   }
   side.getState().setFlips(saved.flips === true) // after the moves, so the board turns at once

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createBoardSide } from './boardSide'
 import { createGame } from './game'
+import { createMatch } from './match'
 import { keepGame } from './savedGame'
 import { createStage } from './stage'
 
@@ -17,8 +18,9 @@ function createStorage(text?: string) {
 
 function openApp(storage: Storage | (() => Storage)) {
   const game = createGame()
-  const side = createBoardSide(game, createStage(game, () => 0))
-  keepGame(game, side, typeof storage === 'function' ? storage : () => storage)
+  const match = createMatch(game)
+  const side = createBoardSide(game, createStage(game, () => 0), match)
+  keepGame(game, side, match, typeof storage === 'function' ? storage : () => storage)
   const play = (moves: string) => {
     for (const move of moves.split(' ')) {
       const { play } = game.getState()
@@ -26,7 +28,7 @@ function openApp(storage: Storage | (() => Storage)) {
       expect(ok, move).toBe(true)
     }
   }
-  return { game, side, play }
+  return { game, side, match, play }
 }
 
 /** Everything a game knows, without its functions. */
@@ -74,6 +76,26 @@ describe('a saved game', () => {
     const third = openApp(storage)
     expect(third.game.getState().events).toEqual([])
     expect(third.side.getState().flips).toBe(false)
+  })
+
+  it('remembers the bot, its level and your side', () => {
+    const storage = createStorage()
+    const before = openApp(storage)
+    before.match.getState().start({ rival: 'bot', level: 4, you: 'b' })
+    before.play('e2e4 e7e5')
+    const after = openApp(storage)
+    expect(after.match.getState()).toMatchObject({ rival: 'bot', level: 4, you: 'b' })
+    expect(after.game.getState()).toMatchObject({ taps: 'b', turn: 'w' })
+    expect(after.side.getState().bottom).toBe('b')
+  })
+
+  it('reads a game from before there was a bot, and one with a strange level', () => {
+    const old = openApp(createStorage('{"version":1,"moves":["e2e4"],"flips":true}'))
+    expect(old.game.getState()).toMatchObject({ taps: 'both', turn: 'b' })
+    expect(old.match.getState()).toMatchObject({ rival: 'friend', level: 2, you: 'w' })
+
+    const strange = openApp(createStorage('{"version":1,"moves":[],"rival":"bot","level":9,"you":"x"}'))
+    expect(strange.match.getState()).toMatchObject({ rival: 'bot', level: 2, you: 'w' })
   })
 
   it.each(['', 'not json', 'null', '[]', '{"version":1}', '{"version":99,"moves":["e2e4"]}'])(

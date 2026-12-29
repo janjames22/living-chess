@@ -307,9 +307,51 @@ button.primary {
   font-size: 0.875rem;
 }
 
+.segments {
+  display: flex;
+  gap: 8px;
+}
+
+.segment {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 48px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segment:has(:checked) {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--gold-ink);
+}
+
+.segment:has(:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* The whole segment is the button. The small circle is still there for the keyboard */
+.segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .dialog .hint {
   margin-top: 12px;
   font-size: 0.875rem;
+}
+
+.segments + .hint,
+.choices + .hint {
+  margin-top: 8px;
 }
 
 .dialog-buttons,
@@ -361,7 +403,8 @@ button.primary {
     margin-top: 4px;
   }
 
-  .choice {
+  .choice,
+  .segment {
     min-height: 44px;
     padding-block: 2px;
   }
@@ -374,8 +417,13 @@ button.primary {
     margin-top: 8px;
   }
 
+  /* A window too tall for the screen scrolls, with its buttons always in sight */
   .dialog-buttons {
-    margin-top: 10px;
+    position: sticky;
+    bottom: 0;
+    margin: 2px -16px -16px;
+    padding: 8px 16px 12px;
+    background: var(--panel);
   }
 }
 

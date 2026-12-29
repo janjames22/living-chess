@@ -1,13 +1,14 @@
 import type { Color } from 'chess.js'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Game } from './game'
+import { yourSide, type Match } from './match'
 import type { Stage } from './stage'
 
 /** Time to look at the board after a move has ended, before it turns. */
 export const PAUSE_MS = 250
 
 export interface BoardSideState {
-  /** The players want the board to turn to whoever plays next. */
+  /** Two friends want the board to turn to whoever plays next. */
   flips: boolean
   /** The side whose pieces stand at the bottom of the screen now. */
   bottom: Color
@@ -17,10 +18,11 @@ export interface BoardSideState {
 export type BoardSide = StoreApi<BoardSideState>
 
 /**
- * Decides which side sits at the bottom while two people share one phone.
+ * Decides which side sits at the bottom: against the bot always yours, and
+ * otherwise what the two people who share this phone want.
  * It waits until `stage` has acted out a move, so make the stage first.
  */
-export function createBoardSide(game: Game, stage: Stage): BoardSide {
+export function createBoardSide(game: Game, stage: Stage, match: Match): BoardSide {
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const side = createStore<BoardSideState>()((set) => ({
@@ -34,7 +36,7 @@ export function createBoardSide(game: Game, stage: Stage): BoardSide {
 
   function follow(wait: number): void {
     clearTimeout(timer) // a newer move decides
-    const bottom = wantedBottom(side.getState().flips, game)
+    const bottom = yourSide(match.getState()) ?? wantedBottom(side.getState().flips, game)
     if (bottom === side.getState().bottom) return
 
     if (wait === 0) side.setState({ bottom })
@@ -46,6 +48,7 @@ export function createBoardSide(game: Game, stage: Stage): BoardSide {
     if (stage.getState().acting) clearTimeout(timer) // the end of this scene decides
     else follow(0)
   })
+  match.subscribe(() => follow(0))
   stage.subscribe((state, before) => {
     if (before.acting && !state.acting) follow(PAUSE_MS)
   })

@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 29 December 2026:** milestone 2 is built. The six characters are drawn from moving parts, breathe while they rest, and act out every move: they cross the board in their own way, stop short to fight, castle around each other, kneel for a promotion, and react to check and checkmate. The camera moves in on every capture, a tap skips to the end of a scene, and the Settings button sets the animations to Full, Quick or Off. Two people can play a whole game on one phone by tapping, under the full rules. Legal squares light up, a pawn becomes the piece the player picks, and there are trays for taken pieces, Undo, New game and a result screen. A Flip button, off at first, turns the board to whoever plays next. The game, the Flip choice and the speed are saved on the phone after every change, so closing the app loses nothing. The owner has not yet played a whole game on a real phone, which milestone 1 also waits for.
-**Next:** the first item of milestone 3, the bot, in section 9. The owner still has to play a whole game with two people in the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone.
+**Status, 29 December 2026:** the bot is built, which is the first half of milestone 3. New game asks who you want to play: a friend on the same phone, or the bot at one of five levels, as White or Black. The bot thinks in the background while your piece finishes its scene, and then moves like any other player. Undo takes back its move and yours, and its games are saved like the others. In the built app, a whole game at every level works with the network switched off, once the app is open. Milestones 1 and 2 are built too: two people can play a whole game on one phone under the full rules, and six characters act out every move, with close-ups on captures, tap to skip, and the speeds Full, Quick and Off. The owner has not yet played a whole game on a real phone, which milestone 1 waits for, nor timed level 5 there.
+**Next:** the second item of milestone 3, in section 9: the browser version installs and opens with no internet. The owner still has to play a whole game with two people in the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone, and can try the bot there too.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -105,7 +105,7 @@ this phone / bot / online rival
         -> characters on the board
 ```
 
-- **Seats.** Every game has two seats. This phone, the bot or an online rival fills each one. The board never knows which of them moved.
+- **Seats.** Every game has two seats. This phone, the bot or an online rival fills each one. The board never knows which of them moved. `src/core/match.ts` gives out the seats.
 - **Choreographer.** A plain function that turns a `MoveEvent` into a timed list of actions, such as "Pip runs to e4" and "dust at e4". It has no Phaser code, so tests can check it.
 - **Characters.** One interface with two versions. `PuppetCharacter` is drawn from simple shapes in code and works from milestone 2. `SpriteCharacter` uses the final art. A manifest lists which pieces have final art, so art can arrive one character at a time.
 
@@ -123,18 +123,20 @@ interface CharacterView {
 ## 6. The bot
 
 - **Library.** js-chess-engine 2.4.6 has an MIT licence and runs on the phone with no internet.
+- **Where it lives.** `src/bot/chooseMove.ts` picks a move from the full move list. `botWorker.ts` runs it beside the app, `bot.ts` talks to that worker, and `seatBot.ts` makes the bot's moves through the same `play()` as everyone else.
 - **Calling it.** Run it in a Web Worker so the board stays smooth. Use `ai(fen, { level, play: false, analysis: true })`. It answers in capitals, like `{ "E2": "E4" }`, and does not name a promotion piece, so always send `promotion: 'q'` to chess.js.
-- **Levels.** 1 to 5: Beginner, Easy, Medium, Hard, Expert. In 8-game test matches, each level beat the one below it.
-- **Speed.** On a server, the slowest move took about 1.1 seconds at level 4 and 2.2 seconds at level 5. A budget phone will be slower, so time it on a real phone. If level 5 takes more than 5 seconds, lower its `depth` option.
-- **Feel.** Wait 400 to 900 ms before the bot answers, so it seems to think.
+- **Levels.** 1 to 5: Beginner, Easy, Medium, Hard, Expert. In 8-game test matches with the finished bot, each level beat the one below it and lost no game: 5 beat 4 with 5 wins and 3 draws, 4 beat 3 with 7 and 1, 3 beat 2 with 5 and 3, and 2 beat 1 with 8 wins. Level 1 sees no further than its own move, so it misses a mate in one unless it is 3 points ahead.
+- **Speed.** Levels 4 and 5 look one step deeper at a time, and stop when the next step would probably bring the total over 4 seconds. A slow phone then looks less deep instead of taking longer. On a server, level 5 took 3 seconds at most, and about as long on a processor slowed down three times. Still time it on a real phone. If level 5 takes more than 5 seconds, lower `THINK_MS` in `chooseMove.ts`.
+- **Feel.** The bot answers 400 to 900 ms after your move, so it seems to think. It also lets your piece finish its scene first, plus a quarter of a second. It goes by the clock in `src/core/stage.ts`, so a broken animation can't hold it up, and a tap that skips the scene brings its answer sooner.
 
-**Known weakness and its fix.** The bot often repeats moves when it should finish a won game. Without a fix, level 5 won only 4 of 10 easy test endings (five as White, five as Black). When the bot is 3 or more points of material ahead, rescore the moves in `analysis` like this:
+**Known weakness and its fix.** The bot often repeats moves when it should finish a won game. Without a fix, levels 3 and 4 won only 7 and 11 of 20 easy test endings (ten, each with both colours). When the bot is 3 or more points of material ahead, it rescores the moves in `analysis` like this:
 
 1. Always play a checkmate if there is one, and drop moves that cause a draw.
 2. Subtract 200 for each earlier time the resulting position appeared in the game.
-3. If the rival has only a king left, add 40 × that king's distance from the centre, and subtract 15 × the distance between the kings. Measure distance from the centre as the larger of |file − 4.5| and |rank − 4.5|, and distance between the kings in king steps.
+3. If the rival has only a king left, look at his best reply. Add 40 × his distance from the centre there, and subtract 15 × the distance between the kings. Measure distance from the centre as the larger of |file − 4.5| and |rank − 4.5|, and distance between the kings in king steps.
+4. If another move than the engine's own comes out on top, look at it again, and drop it if it really scores 150 or more below. Only the engine's best score is exact. The others mean "no better than this".
 
-With this fix, levels 4 and 5 won all ten test endings and level 3 won eight.
+The first plan measured point 3 before the rival's reply and had no point 4. That won 16 and 18 endings at levels 3 and 4. With the fix as it is now, level 3 won 18 of 20, and levels 4 and 5 won 19. All they miss is mate with two bishops and nothing else, which is rare. Levels 1 and 2 use the same fix but look less far, and won 9 and 13.
 
 **Stockfish** is much stronger, but it uses the GPL-3.0 licence. Shipping it inside the app may mean sharing the app's source code. Do not add it unless the owner has checked the licence and agreed.
 
@@ -265,7 +267,7 @@ Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip
 
 ### Milestone 3: Bot and offline
 
-- [ ] Five levels, with the ending fix from section 6
+- [x] Five levels, with the ending fix from section 6
 - [ ] Browser version installs and opens with no internet
 
 **Done when**, in airplane mode, the app opens and a full bot game can be finished at every level without the animation freezing.
@@ -325,12 +327,12 @@ VitePWA({
 })
 ```
 
-These came up on 29 December 2026 during milestones 0 and 1. The last four happen only in Claude's cloud sessions, where the project was started.
+These came up on 29 December 2026 during milestones 0 to 3. The last four happen only in Claude's cloud sessions, where the project was started.
 
 | Trap | What to do |
 |---|---|
 | Board positions are in canvas pixels, which are device pixels: one 45 px square is 135 canvas pixels on a 3× phone | `src/board/startBoard.ts` draws at the screen's full density, because Phaser 4 has no resolution setting and its RESIZE mode looks soft on phones. Take every size from `fitBoard()` in `src/board/layout.ts`, never a fixed number |
-| The build warns that its JavaScript file is over 500 kB | Expected: Phaser is most of the 1.8 MB (500 kB compressed). It is a warning, not an error |
+| The build warns that its JavaScript file is over 500 kB | Expected: Phaser is most of the 1.9 MB (540 kB compressed). It is a warning, not an error |
 | `npm audit` reports 4 moderate problems in glob and minimatch | They sit inside vite-plugin-pwa's build tools, which run only on the developer's computer. `npm audit fix --force` would downgrade vite-plugin-pwa to 1.1.0, so don't. Check again when the plugin updates |
 | Vite won't start a second dev server for the same project, so the browser test fails if one is running on another port | Run it on port 5173, which `npm run e2e` reuses, or stop it first |
 | Screenshots come too late to show a slide, which lasts a quarter of a second | In Playwright, call `page.clock.install()` before opening the page and `page.clock.pauseAt()` after it loads. Then step through the animation with `page.clock.runFor(16)`. CSS animations, such as pieces arriving in the tray, ignore this clock |
@@ -346,10 +348,14 @@ These came up on 29 December 2026 during milestones 0 and 1. The last four happe
 | A misspelt part name in `src/board/poses.ts` moves nothing and gives no error | `src/board/poses.test.ts` checks every name against `src/board/pieceArt.ts` |
 | A phone may clear a web page's storage when space is short, and Safari also does so after some time without a visit | The save in `src/core/savedGame.ts` uses `localStorage`, which is enough for the browser. For the Android app in a later milestone, consider Capacitor's own storage (a new dependency, so ask first) |
 | Two open tabs share one saved game, and the last move made in either one wins | Fine for now. Keep it in mind when online games are saved |
+| While the game is on move 1, the engine picks among good moves at random, so its `move` can differ from the first line of `analysis` | `src/bot/chooseMove.ts` puts that move first. From move 2 it always plays the same in the same position |
+| A worker hears nothing while it thinks | `src/bot/bot.ts` closes it when you undo or start again, and opens a new one for the next question |
+| The development server sends the bot's worker as a file of its own, so there the bot can't start without a network | The built app has it inside (`?worker&inline` in `src/bot/bot.ts`). To try the bot with no network, open the app with `npm run build` and `npx vite preview` first |
+| A longer line above the board wraps on a 320 px phone, and then the board moves | Keep the texts in `src/ui/statusText.ts` as short as "Checkmate! Black wins" |
 | A cloud session has Node 22 | Download the Node 24 Linux x64 build from nodejs.org, unpack it and put its `bin` folder first on the PATH before `npm install`. Check with `node -v` |
 | In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
 | A cloud session's files are lost when its computer is recycled | Push to GitHub before stopping |
-| A phone can't reach a dev server that runs in a cloud session | Update the owner's [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) (artifact `729fa79d-9d82-41de-bc32-1ecec27171a2`). Every file in it must be read before it goes up, and the full 1.8 MB build is too big to read. So build only the project's own code, unminified, with Phaser, chess.js and React left out, and let the import map in the page's `index.html` load those from jsDelivr. React's package has no files that a browser can load as they are, so Preact 11.3.0 stands in for it, and the preview shows the real `App`. To rebuild it, copy `index.html` and the last lines of the JavaScript file, which start the game, from the artifact. The preview needs internet; the real app does not |
+| A phone can't reach a dev server that runs in a cloud session | Update the owner's [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) (artifact `729fa79d-9d82-41de-bc32-1ecec27171a2`). Every file in it must be read before it goes up, and the full 1.8 MB build is too big to read. So build only the project's own code, unminified, with Phaser, chess.js, js-chess-engine and React left out, and let the import map in the page's `index.html` load those from jsDelivr. The bot's worker can't use that map, and may load files from other sites only from inside its code. So it is a file of its own, which fetches chess.js and then the engine's 20 files in order. React's package has no files that a browser can load as they are, so Preact 11.3.0 stands in for it, and the preview shows the real `App`. To rebuild it, copy `index.html`, the last lines of the JavaScript file, which start the game, and the loading parts of the worker file from the artifact. The preview needs internet; the real app does not |
 
 ## 11. Questions for the owner
 
@@ -381,6 +387,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 29 Dec 2026 | Milestone 3, first item: the bot, at five levels, as section 6 now describes. `src/core/match.ts` knows who sits where: taps only move your own side, the board stays on your side, Flip shows only between friends, and Undo goes back to your last turn. New game became a window with the rival, the level and your colour, and the result window has Play again. Saved games from before still open. Tests: legal moves at every level, the won endings, stale answers, undo, saving, and four browser tests, one of them with the network off. Also played, outside the test files: a whole game at every level in the built app with no network, and level 5 thinking while the animation runs, with no pause over 50 ms | Milestone 3, second item: installs and opens with no internet |
 | 29 Dec 2026 | Milestone 2, last item. `src/core/stage.ts` knows the speed and whether a scene is still playing, and the board, the turning and the result window all follow it. The camera (`src/board/BoardCamera.ts`) moves in to 1.6× just before a blow and out again while the winner steps in, so captures stay under 1.8 seconds. A tap skips to the end and still counts as a tap. Settings holds Full, Quick and Off, saved on the phone. The double speed for a queue of online moves waits for milestone 4, and leaving out the zoom when a clock is low waits for milestone 6. Unit tests cover the stage, the speeds and the zoom, and browser tests skip a scene at four moments, tap inside a close-up and change the speed | Milestone 3, first item: the bot |
 | 29 Dec 2026 | Milestone 2, second item. `choreograph()` turns a `MoveEvent` into a list of timed cues with no Phaser code, and `BoardPieces` plays them. Fights stop short, strike and step in, all under 1.8 seconds. Orla leaves a trail and throws a bolt, Vesna leaves after-images, Dolm shakes the board, and Bram lands on his rival. Castling, promotion, check and checkmate have their own scenes, and Orla's lantern glows on her side's turn. Tests check the scenes of 40 random games, and a browser test cuts a scene short at four moments and compares the board | Milestone 2, third item: capture zoom, tap to skip, and Full, Quick and Off |
 | 29 Dec 2026 | Milestone 2, first item. Pip, Bram, Orla, Dolm, Vesna and Aldric replace the simple pieces, also in the trays and windows, each with a small chess symbol on the base. `PuppetCharacter` turns their parts around joints, `poses.ts` holds every pose as plain maths, and all parts share one texture. Pawns march, knights gallop and leap, bishops glide, rooks stomp, queens dash and kings step slowly. `hurt` and `special` are ready but nothing plays them yet. Phones set to reduce motion keep the plain slide | Milestone 2, second item: the choreographer |

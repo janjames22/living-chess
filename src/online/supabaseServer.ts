@@ -1,9 +1,10 @@
 import { createClient, FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js'
-import type { GameRow, Refusal } from '../../supabase/functions/game-action/protocol'
+import {
+  COLUMNS,
+  type GameRow,
+  type Refusal,
+} from '../../supabase/functions/game-action/protocol'
 import { Refused, type Server } from './server'
-
-const COLUMNS =
-  'id, code, white_id, black_id, status, result, end_reason, moves, fen, ply, draw_offered_by, created_at, updated_at'
 
 /**
  * Talks to Supabase. The connection is made at the first call, so a friend or

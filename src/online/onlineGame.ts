@@ -2,9 +2,11 @@ import type { Color } from 'chess.js'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   Action,
+  ClockName,
   GameRow,
   Refusal,
 } from '../../supabase/functions/game-action/protocol'
+import { LOW_MS, press, timeLeft, type Clock } from '../core/clock'
 import type { Game, Result } from '../core/game'
 import type { Match } from '../core/match'
 import { readMove, writeMove } from '../core/moveEvent'
@@ -17,6 +19,8 @@ const VERSION = 1
 // Live updates can be missed, so the app also looks for itself now and then
 const LOOK_MS = 15_000
 const RETRY_MS = 3_000
+// After a player's time is up, leave a last move this long to arrive
+const GRACE_MS = 500
 
 /** Why something the player asked for did not happen. */
 export type Problem = Refusal | 'no-connection' | 'finish-first'
@@ -26,13 +30,15 @@ export interface OnlineState {
   row: GameRow | null
   /** Your side in it. */
   you: Color
+  /** Both players' time, if this game has clocks. */
+  clock: Clock | null
   /** The last try to reach the server worked. */
   connected: boolean
   /** Waiting for the server's answer to something the player asked for. */
   busy: boolean
   problem: Problem | null
   /** Opens a room, and waits in it for a friend. */
-  create(color: Color): Promise<void>
+  create(color: Color, clock?: ClockName): Promise<void>
   join(code: string): Promise<void>
   /** Closes the room before anybody came. */
   cancel(): Promise<void>
@@ -74,6 +80,11 @@ export function createOnline(
   let working = false
   let again = false
   let mustRead = false
+  let alarm: ReturnType<typeof setTimeout> | undefined
+  /** How far the server's time is ahead of this phone's. */
+  let ahead = 0
+  /** When you made the move that the server has not seen yet. */
+  let movedAt = 0
 
   const online = createStore<OnlineState>()((set, get) => {
     /** Something the player asked for: one at a time, with a reason if it fails. */
@@ -95,6 +106,7 @@ export function createOnline(
     async function sit(action: Action): Promise<void> {
       const me = await server.enter()
       const row = await server.send(action)
+      hear(row)
       sitDown(row, row.white_id === me ? 'w' : 'b')
     }
 
@@ -106,11 +118,12 @@ export function createOnline(
     return {
       row: null,
       you: 'w',
+      clock: null,
       connected: true,
       busy: false,
       problem: null,
 
-      create: (color) => ask(() => sit({ type: 'create', color })),
+      create: (color, clock) => ask(() => sit({ type: 'create', color, clock })),
 
       async join(code) {
         const { row } = get()
@@ -136,6 +149,7 @@ export function createOnline(
         if (!get().row) return
         stop()
         set({ row: null, problem: null, connected: true })
+        wind()
         save()
         reopen()
         stage.getState().end()
@@ -162,6 +176,7 @@ export function createOnline(
     game.getState().load(row.moves)
     save()
     show()
+    wind()
     if (row.status === 'finished') return
 
     stopWatching = server.watch(row.id, () => void work(true))
@@ -170,6 +185,7 @@ export function createOnline(
 
   function stop(): void {
     clearTimeout(timer)
+    clearTimeout(alarm)
     stopWatching?.()
     stopWatching = undefined
   }
@@ -178,12 +194,57 @@ export function createOnline(
   function take(row: GameRow): void {
     const known = online.getState().row
     if (known?.id !== row.id) return // you have left that game
+    hear(row)
     if (row.ply < known.ply || Date.parse(row.updated_at) < Date.parse(known.updated_at)) return
 
     online.setState({ row })
     save()
     show()
+    wind()
     if (row.status === 'finished') stop()
+  }
+
+  /** Sets this phone right by the server's time. The way here takes a moment, so it is a little late. */
+  function hear(row: GameRow): void {
+    ahead = Date.parse(row.server_now) - Date.now()
+  }
+
+  /**
+   * Sets the clocks on the screen, and looks again when a player gets short of
+   * time or has none left. Only the server says that somebody has lost on time.
+   */
+  function wind(): void {
+    clearTimeout(alarm)
+    const { row, connected } = online.getState()
+    let clock = row && readClock(row, ahead)
+    // Your move stops your clock at once. But without a connection the server can't know of it,
+    // and your time still runs
+    if (clock && connected && unsent()) clock = press(clock, row?.increment_ms ?? 0, movedAt)
+
+    const now = Date.now()
+    const isLow = (color: Color) => clock !== null && timeLeft(clock, color, now) < LOW_MS
+    online.setState({ clock })
+    stage.setState({ closeUps: !isLow('w') && !isLow('b') })
+    if (!clock?.runs) return
+
+    const left = timeLeft(clock, clock.runs, now)
+    alarm =
+      left >= LOW_MS
+        ? setTimeout(wind, left - LOW_MS + 1)
+        : setTimeout(() => void work(true), left + GRACE_MS)
+  }
+
+  /** Asks the server to end the game if a player's time is up. */
+  async function claimTime(id: string): Promise<void> {
+    const { row } = online.getState()
+    const clock = row && readClock(row, ahead)
+    if (!clock?.runs || unsent() || timeLeft(clock, clock.runs, Date.now()) > 0) return
+    try {
+      take(await server.send({ type: 'claim-timeout', id }))
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error
+      await look(id) // the other phone was quicker
+    }
   }
 
   /** Your move that the server has not seen yet. */
@@ -246,11 +307,12 @@ export function createOnline(
           await look(id!)
         }
         if (here()) await sendMove(id!)
+        if (here()) await claimTime(id!)
       }
-      if (here()) online.setState({ connected: true })
+      if (here()) connect(true)
     } catch {
       mustRead = true
-      if (here()) online.setState({ connected: false })
+      if (here()) connect(false)
     } finally {
       working = false
     }
@@ -264,6 +326,12 @@ export function createOnline(
     if (row?.status !== 'finished') {
       timer = setTimeout(() => void work(true), connected ? LOOK_MS : RETRY_MS)
     }
+  }
+
+  function connect(connected: boolean): void {
+    if (online.getState().connected === connected) return
+    online.setState({ connected })
+    wind()
   }
 
   async function look(id: string): Promise<void> {
@@ -297,7 +365,10 @@ export function createOnline(
   }
 
   game.subscribe((state, before) => {
-    if (state.events !== before.events && unsent()) void work(false)
+    if (state.events === before.events || !unsent()) return
+    movedAt = Date.now()
+    wind()
+    void work(false)
   })
   stage.subscribe((state, before) => {
     if (before.acting && !state.acting) show(true)
@@ -313,10 +384,21 @@ function startsWith(moves: string[], start: string[]): boolean {
 /** An ending that chess.js can't see on the board. */
 function resultOf(row: GameRow): Result | null {
   if (row.end_reason === 'agreement') return { winner: null, reason: 'agreement' }
-  if (row.end_reason === 'resignation' && (row.result === 'w' || row.result === 'b')) {
-    return { winner: row.result, reason: 'resignation' }
+  if (row.end_reason === 'timeout' && row.result === 'draw') return { winner: null, reason: 'timeout' }
+  if (row.result !== 'w' && row.result !== 'b') return null
+  if (row.end_reason !== 'resignation' && row.end_reason !== 'timeout') return null
+  return { winner: row.result, reason: row.end_reason }
+}
+
+/** The clocks in the server's row, in this phone's time. A game saved by an older app has none. */
+function readClock(row: GameRow, ahead: number): Clock | null {
+  if (row.white_ms == null || row.black_ms == null) return null
+  const started = row.status === 'active' ? row.turn_started_at : null
+  return {
+    ms: { w: row.white_ms, b: row.black_ms },
+    runs: started ? (row.ply % 2 === 0 ? 'w' : 'b') : null,
+    since: started ? Date.parse(started) - ahead : 0,
   }
-  return null
 }
 
 function readSaved(openStorage: () => Storage): { row: GameRow; you: Color } | null {

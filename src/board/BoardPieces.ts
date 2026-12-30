@@ -35,6 +35,7 @@ export class BoardPieces {
   private readonly effects: BoardEffects
   private readonly camera: BoardCamera
   private readonly speed: () => Speed
+  private readonly closeUps: () => boolean
   private layout: BoardLayout = fitBoard(0, 0)
   /** The position once everything has stopped moving. */
   private position: Position
@@ -45,11 +46,17 @@ export class BoardPieces {
   private scenePlaying: Phaser.Tweens.Tween | null = null
   private turning: Phaser.Tweens.Tween | null = null
 
-  /** `speed` is asked for at the start of every scene. */
-  constructor(scene: Phaser.Scene, position: Position, speed: () => Speed) {
+  /** `speed` is asked for at the start of every scene, and `closeUps` before the camera moves in. */
+  constructor(
+    scene: Phaser.Scene,
+    position: Position,
+    speed: () => Speed,
+    closeUps: () => boolean,
+  ) {
     this.scene = scene
     this.position = position
     this.speed = speed
+    this.closeUps = closeUps
     this.effects = new BoardEffects(scene)
     this.camera = new BoardCamera(scene)
   }
@@ -227,6 +234,7 @@ export class BoardPieces {
           this.camera.zoomOut(cue.ms)
           break
         }
+        if (!this.closeUps()) break
         const { x, y } = this.feetOn(cue.on)
         this.camera.zoomIn({ x, y: y - this.layout.square / 2 }, this.layout, cue.ms)
         break

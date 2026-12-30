@@ -1,16 +1,27 @@
 import type { Color } from 'chess.js'
 import { useState, type FormEvent } from 'react'
 import { useStore } from 'zustand'
-import { CODE_LENGTH, readCode } from '../../supabase/functions/game-action/protocol'
+import { CODE_LENGTH, readCode, type ClockName } from '../../supabase/functions/game-action/protocol'
 import type { Online } from '../online/onlineGame'
 import { Choice } from './Choice'
 import { COLOR_NAMES } from './pieceNames'
 import { problemText } from './problemText'
 
+const NO_CLOCK = 'none'
+
+const ABOUT_CLOCK: Record<ClockName | typeof NO_CLOCK, { label: string; text: string }> = {
+  none: { label: 'Off', text: 'No clock: take as long as you like.' },
+  '5+3': { label: '5 min', text: '5 minutes each. Every move adds 3 seconds.' },
+  '10+5': { label: '10 min', text: '10 minutes each. Every move adds 5 seconds.' },
+  '15+10': { label: '15 min', text: '15 minutes each. Every move adds 10 seconds.' },
+}
+const CLOCK_CHOICES = [NO_CLOCK, '5+3', '10+5', '15+10'] as const
+
 /** The part of the New game window for online play: open a room, or join a friend's. */
 export function OnlineDoor({ online, onClose }: { online: Online; onClose: () => void }) {
   const { busy, problem, create, join } = useStore(online)
   const [color, setColor] = useState<Color>('w')
+  const [clock, setClock] = useState<(typeof CLOCK_CHOICES)[number]>('10+5')
   const [text, setText] = useState('')
   const code = readCode(text)
 
@@ -19,6 +30,7 @@ export function OnlineDoor({ online, onClose }: { online: Online; onClose: () =>
     await job
     if (online.getState().row) onClose()
   }
+  const open = () => void enter(create(color, clock === NO_CLOCK ? undefined : clock))
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (code) void enter(join(code))
@@ -48,6 +60,13 @@ export function OnlineDoor({ online, onClose }: { online: Online; onClose: () =>
         value={color}
         onChange={setColor}
       />
+      <Choice
+        legend="Clock"
+        options={CLOCK_CHOICES.map((value) => ({ value, label: ABOUT_CLOCK[value].label }))}
+        value={clock}
+        onChange={setClock}
+      />
+      <p className="hint">{ABOUT_CLOCK[clock].text}</p>
       {problem && (
         <p className="hint" role="alert">
           {problemText(problem)}
@@ -57,7 +76,7 @@ export function OnlineDoor({ online, onClose }: { online: Online; onClose: () =>
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="primary" disabled={busy} onClick={() => void enter(create(color))}>
+        <button type="button" className="primary" disabled={busy} onClick={open}>
           {busy ? 'One moment…' : 'Open a room'}
         </button>
       </div>

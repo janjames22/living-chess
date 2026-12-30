@@ -117,13 +117,48 @@ body {
   display: block;
 }
 
-/* The pieces each side has taken. The height never changes, so the board never moves */
-.tray {
+/* The pieces each side has taken, and its clock. The height never changes, so the board never moves */
+.edge {
   display: flex;
   flex: none;
   align-items: center;
   height: 32px;
   padding: 0 6px;
+}
+
+.tray {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.clock {
+  flex: none;
+  min-width: 74px; /* wide enough for tenths, so it never changes */
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
+  text-align: center;
+}
+
+/* The clock that runs is gold. Short of time, it is red, and shows tenths of a second */
+.clock.runs {
+  background: var(--gold);
+  color: var(--gold-ink);
+}
+
+.clock.low {
+  box-shadow: inset 0 0 0 2px #ff8573;
+}
+
+.clock.low.runs {
+  background: #b3261e;
+  color: #fff;
 }
 
 /* When the board turns, the trays change places by order, so their pictures don't
@@ -132,12 +167,12 @@ body {
   order: -2;
 }
 
-.tray.far {
+.edge.far {
   order: -1;
   margin-top: auto;
 }
 
-.tray.near {
+.edge.near {
   order: 1;
   margin-bottom: auto;
 }
@@ -151,6 +186,11 @@ body {
 .tray .piece-icon {
   margin-right: -6px;
   animation: arrive 200ms 250ms ease-out backwards;
+}
+
+/* Next to a clock there is less room for them */
+.tray:has(+ .clock) .piece-icon {
+  margin-right: -11px;
 }
 
 @keyframes arrive {
@@ -167,6 +207,10 @@ body {
 @media (max-width: 345px) {
   .tray .piece-icon {
     margin-right: -9px;
+  }
+
+  .tray:has(+ .clock) .piece-icon {
+    margin-right: -14px;
   }
 }
 
@@ -426,8 +470,12 @@ button.primary {
     clip-path: inset(50%);
   }
 
-  .tray {
+  .edge {
     height: 28px;
+  }
+
+  .clock {
+    line-height: 24px;
   }
 
   .controls {
@@ -485,18 +533,21 @@ button.primary {
     aspect-ratio: auto;
   }
 
-  .tray {
-    flex-wrap: wrap;
+  .edge {
     height: auto;
     min-height: 28px;
   }
 
-  .tray.far {
+  .tray {
+    flex-wrap: wrap;
+  }
+
+  .edge.far {
     grid-area: far;
     margin-top: 8px;
   }
 
-  .tray.near {
+  .edge.near {
     grid-area: near;
     margin-bottom: 0;
   }

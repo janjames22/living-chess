@@ -10,10 +10,16 @@ export interface PlacedPiece {
 }
 
 export type Result =
-  | { winner: Color; reason: 'checkmate' | 'resignation' }
+  | { winner: Color; reason: 'checkmate' | 'resignation' | 'timeout' }
   | {
       winner: null
-      reason: 'stalemate' | 'repetition' | 'fifty-moves' | 'too-few-pieces' | 'agreement'
+      reason:
+        | 'stalemate'
+        | 'repetition'
+        | 'fifty-moves'
+        | 'too-few-pieces'
+        | 'agreement'
+        | 'timeout'
     }
 
 /** The position after the last move, as chess.js sees it. */
@@ -67,7 +73,7 @@ export interface GameState extends Position, Hand {
   restart(): void
   /** Jumps to a game with these moves, up to the first one that chess.js refuses. */
   load(moves: string[]): void
-  /** Ends the game without a move: a player gives up, or both agree to a draw. */
+  /** Ends the game without a move: a player gives up, runs out of time, or both agree to a draw. */
   end(result: Result): void
 }
 

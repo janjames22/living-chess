@@ -56,7 +56,13 @@ export class BoardScene extends Phaser.Scene {
     this.fileLabels = FILES.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
     this.rankLabels = RANKS.map((name) => this.add.text(0, 0, name, LABEL_STYLE))
 
-    this.pieces = new BoardPieces(this, this.session.getState(), () => this.stage.getState().speed)
+    const { getState } = this.stage
+    this.pieces = new BoardPieces(
+      this,
+      this.session.getState(),
+      () => getState().speed,
+      () => getState().closeUps,
+    )
     this.drawBoard()
 
     this.listenForTaps()

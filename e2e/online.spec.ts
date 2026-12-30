@@ -52,10 +52,11 @@ async function createPhone(browser: Browser, supabase: ReturnType<typeof createP
   return { page, line, status: page.getByRole('status') }
 }
 
-async function openRoom(page: Page): Promise<string> {
+async function openRoom(page: Page, clock?: string): Promise<string> {
   await page.getByRole('button', { name: 'New game' }).click()
   const dialog = page.getByRole('dialog', { name: 'New game' })
   await dialog.getByRole('radio', { name: 'Online' }).tap()
+  if (clock) await dialog.getByRole('radio', { name: clock, exact: true }).tap()
   await page.screenshot({ path: 'test-results/online-new-game.png' })
   await dialog.getByRole('button', { name: 'Open a room' }).click()
   const invitation = page.getByRole('dialog', { name: 'Invite a friend' })
@@ -163,6 +164,38 @@ test('the app returns to the game, and gets over a lost connection', async ({ br
   await ann.page.getByRole('dialog').getByRole('button', { name: 'Give up' }).click()
   await expect(ben.page.getByRole('dialog', { name: 'You win!' })).toBeVisible()
   await ben.page.screenshot({ path: 'test-results/online-gave-up.png' })
+})
+
+test('the clocks run on both phones, and the one who waits too long loses', async ({ browser }) => {
+  const supabase = createPretendSupabase()
+  const ann = await createPhone(browser, supabase)
+  const ben = await createPhone(browser, supabase)
+  await open(ann.page)
+  const code = await openRoom(ann.page, '5 min')
+  await ann.page.getByRole('button', { name: 'See the board' }).click()
+  await open(ben.page, `${address}#join=${code}`)
+  const time = (page: Page, color: string) => page.getByRole('timer', { name: `${color}'s time` })
+  await expect(time(ann.page, 'White')).toHaveClass('clock runs')
+  await expect(time(ann.page, 'White')).toHaveText(/^4:5\d$/)
+  await expect(time(ben.page, 'Black')).toHaveText('5:00')
+
+  const chess = new Chess()
+  await play(ann.page, chess, 'e2e4')
+  await expect(time(ben.page, 'Black')).toHaveClass('clock runs')
+  await expect(time(ann.page, 'Black')).toHaveClass('clock runs')
+  await ben.page.screenshot({ path: 'test-results/online-clocks.png' })
+
+  // Most of Ben's time goes by, and all of it runs out while Ann watches
+  Object.assign(supabase.games[0], { black_ms: 9000, updated_at: new Date().toISOString() })
+  await open(ann.page)
+  await open(ben.page)
+  await expect(time(ben.page, 'Black')).toHaveClass('clock runs low')
+  await expect(time(ben.page, 'Black')).toHaveText(/^0:0\d\.\d$/)
+  await ben.page.screenshot({ path: 'test-results/online-low-time.png' })
+  await expect(ann.page.getByRole('dialog', { name: 'You win!' })).toBeVisible({ timeout: 15_000 })
+  await expect(ben.page.getByRole('dialog', { name: 'Rival wins!' })).toContainText('You ran out of time.')
+  await expect(time(ben.page, 'Black')).toHaveText('0:00.0')
+  await ben.page.screenshot({ path: 'test-results/online-time-up.png' })
 })
 
 test('friend and bot games send nothing to the server', async ({ browser }) => {

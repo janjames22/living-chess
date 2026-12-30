@@ -18,6 +18,8 @@ export interface StageState {
   speed: Speed
   /** The board is still acting out the last move. The game itself never waits for this. */
   acting: boolean
+  /** The camera may move in on a fight. Not when a player is short of time. */
+  closeUps: boolean
   choose(choice: Speed): void
   setCalm(calm: boolean): void
   /** Makes a move whose scene takes half the time, because the board is behind. */
@@ -40,6 +42,7 @@ export function createStage(game: Game, sceneMs: SceneMs): Stage {
     calm: false,
     speed: 'full',
     acting: false,
+    closeUps: true,
     choose: (choice) => set({ choice, speed: get().calm ? 'off' : choice }),
     setCalm: (calm) => set({ calm, speed: calm ? 'off' : get().choice }),
     hurry(play) {

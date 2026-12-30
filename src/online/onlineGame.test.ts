@@ -1,8 +1,9 @@
 import type { Color, Square } from 'chess.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handle, Refused as ServerRefused } from '../../supabase/functions/game-action/handle'
-import type { GameRow } from '../../supabase/functions/game-action/protocol'
+import type { ClockName, GameRow } from '../../supabase/functions/game-action/protocol'
 import { createBoardSide } from '../core/boardSide'
+import { timeLeft } from '../core/clock'
 import { createGame } from '../core/game'
 import { createMatch } from '../core/match'
 import { keepGame } from '../core/savedGame'
@@ -35,7 +36,18 @@ function createWorld() {
       removeItem: (key: string) => void files.delete(key),
     } as unknown as Storage
     /** `deaf`: live updates don't arrive. `mute`: the server hears you, but its answer gets lost. */
-    const net = { down: false, deaf: false, mute: false }
+    const net = { down: false, deaf: false, mute: false, ahead: 0 }
+    /** `ahead`: how far the server's time is ahead of this phone's. */
+    const shift = (row: GameRow): GameRow => {
+      const later = (time: string) => new Date(Date.parse(time) + net.ahead).toISOString()
+      const { server_now, updated_at, turn_started_at } = row
+      return {
+        ...row,
+        server_now: later(server_now),
+        updated_at: later(updated_at),
+        turn_started_at: turn_started_at && later(turn_started_at),
+      }
+    }
     const sent: string[] = []
 
     const server: Server = {
@@ -49,14 +61,15 @@ function createWorld() {
         try {
           const row = await handle(store, player, action)
           if (net.mute) throw new Error('lost')
-          return row
+          return shift(row)
         } catch (error) {
           throw error instanceof ServerRefused ? new Refused(error.reason) : error
         }
       },
       async read(id) {
         if (net.down) throw new Error('offline')
-        return store.byId(id)
+        const row = await store.byId(id)
+        return row && shift(row)
       },
       watch(id, nudge) {
         const listener = { id, nudge: () => void (net.down || net.deaf || nudge()) }
@@ -92,13 +105,13 @@ function createWorld() {
 }
 
 /** Ann has White, Ben has Black. */
-async function startGame(color: Color = 'w') {
+async function startGame(color: Color = 'w', clock?: ClockName) {
   const world = createWorld()
   const annsPhone = world.createPhone('ann')
   const bensPhone = world.createPhone('ben')
   const ann = annsPhone.open()
   const ben = bensPhone.open()
-  await ann.online.getState().create(color)
+  await ann.online.getState().create(color, clock)
   await ben.online.getState().join(ann.online.getState().row!.code)
   await settle()
   return { ...world, annsPhone, bensPhone, ann, ben }
@@ -300,5 +313,117 @@ describe('closing the app', () => {
     ann.online.getState().forgetProblem()
     await ann.online.getState().join(code)
     expect(ann.online.getState().problem).toBeNull()
+  })
+})
+
+describe('the clocks', () => {
+  type App = Awaited<ReturnType<typeof startGame>>['ann']
+  const left = ({ online }: App) => {
+    const { clock } = online.getState()
+    return clock && (['w', 'b'] as const).map((color) => timeLeft(clock, color, Date.now()))
+  }
+  const running = ({ online }: App) => online.getState().clock?.runs
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  it('show the same on both phones, and change sides with a move', async () => {
+    const { ann, ben } = await startGame('w', '5+3')
+    await wait(10_000)
+    expect([left(ann), left(ben)]).toEqual([[290_000, 300_000], [290_000, 300_000]])
+    ann.play('e2e4')
+    expect(running(ann)).toBe('b') // at once, before the server answers
+    expect(left(ann)).toEqual([293_000, 300_000])
+    await wait(5000)
+    expect([left(ann), left(ben)]).toEqual([[293_000, 295_000], [293_000, 295_000]])
+  })
+
+  it('end the game on both phones when a player walks away', async () => {
+    const { ann, ben, annsPhone, games } = await startGame('w', '5+3')
+    annsPhone.net.down = true // Ann is gone
+    await wait(299_000)
+    expect(ben.game.getState().result).toBeNull()
+    await wait(2000)
+    const lost = { winner: 'b', reason: 'timeout' }
+    expect(games[0]).toMatchObject({ status: 'finished', result: 'b', end_reason: 'timeout' })
+    expect(ben.game.getState().result).toEqual(lost)
+    expect(ann.game.getState().result).toBeNull() // only the server decides
+
+    annsPhone.net.down = false
+    await wait(3000)
+    expect(ann.game.getState().result).toEqual(lost)
+    expect([left(ann), left(ben)]).toEqual([[0, 300_000], [0, 300_000]])
+  })
+
+  it('end the game when both players come back too late', async () => {
+    const { ann, ben, annsPhone, bensPhone, games } = await startGame('w', '5+3')
+    annsPhone.net.down = bensPhone.net.down = true
+    await wait(1_000_000)
+    expect(games[0].status).toBe('active')
+    annsPhone.net.down = bensPhone.net.down = false
+    await wait(3000)
+    for (const { game } of [ann, ben]) {
+      expect(game.getState().result).toEqual({ winner: 'b', reason: 'timeout' })
+    }
+    for (const { online } of [ann, ben]) expect(online.getState().problem).toBeNull()
+  })
+
+  it('go on for a player whose move cannot reach the server', async () => {
+    const { ann, annsPhone } = await startGame('w', '5+3')
+    annsPhone.net.down = true
+    ann.play('e2e4')
+    await wait(10_000)
+    expect(running(ann)).toBe('w')
+    annsPhone.net.down = false
+    await wait(3000)
+    expect(running(ann)).toBe('b')
+  })
+
+  it('take back a move that comes too late', async () => {
+    const { ann, annsPhone } = await startGame('w', '5+3')
+    annsPhone.net.down = true
+    await wait(299_900)
+    ann.play('e2e4')
+    await wait(200)
+    annsPhone.net.down = false
+    await wait(3000)
+    expect(ann.moves()).toEqual([])
+    expect(ann.game.getState().result).toEqual({ winner: 'b', reason: 'timeout' })
+  })
+
+  it("follow the server's time when the phone's own is wrong", async () => {
+    // To Ann's phone, the server seems to be an hour ahead
+    const { ann, annsPhone } = await startGame('w', '5+3')
+    annsPhone.net.ahead = 3_600_000
+    ann.online.getState().refresh()
+    await wait(10_000)
+    expect(left(ann)).toEqual([290_000, 300_000])
+    expect(ann.game.getState().result).toBeNull()
+  })
+
+  it('keep the camera still when a player is short of time', async () => {
+    const { ann, ben } = await startGame('w', '5+3')
+    await wait(279_000)
+    expect(ann.stage.getState().closeUps).toBe(true)
+    await wait(1100)
+    expect([ann, ben].map(({ stage }) => stage.getState().closeUps)).toEqual([false, false])
+    await ann.online.getState().resign()
+    ann.online.getState().leave()
+    expect(ann.stage.getState().closeUps).toBe(true)
+    expect(left(ann)).toBeNull()
+  })
+
+  it('are right after the app was closed', async () => {
+    const { annsPhone, bensPhone } = await startGame('w', '5+3')
+    await wait(20_000)
+    const again = annsPhone.open()
+    expect(left(again)).toEqual([280_000, 300_000])
+    await settle()
+    expect(left(again)).toEqual([280_000, 300_000])
+    // A game saved before there were clocks
+    const key = 'living-chess/online-game'
+    const saved = JSON.parse(bensPhone.storage.getItem(key)!)
+    for (const name of ['white_ms', 'black_ms', 'turn_started_at', 'server_now']) delete saved.row[name]
+    bensPhone.storage.setItem(key, JSON.stringify(saved))
+    bensPhone.net.down = true
+    expect(left(bensPhone.open())).toBeNull()
   })
 })

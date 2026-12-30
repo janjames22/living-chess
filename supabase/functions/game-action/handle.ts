@@ -1,9 +1,11 @@
 import { Chess, type Move } from 'chess.js'
 import {
+  CLOCKS,
   CODE_LENGTH,
   CODE_LETTERS,
   readCode,
   type Action,
+  type ClockName,
   type EndReason,
   type GameRow,
   type Refusal,
@@ -46,7 +48,7 @@ export async function handle(
   now: () => number = Date.now,
 ): Promise<GameRow> {
   const action = readAction(request)
-  if (action.type === 'create') return create(store, player, action.color)
+  if (action.type === 'create') return create(store, player, action.color, action.clock)
 
   // If the game changes between reading and saving, look again
   for (let i = 0; i < TRIES; i++) {
@@ -55,7 +57,7 @@ export async function handle(
     if (!game) throw new Refused('not-found')
 
     const patch =
-      action.type === 'join' ? join(game, player, now()) : change(game, player, action)
+      action.type === 'join' ? join(game, player, now()) : change(game, player, action, now())
     if (!patch) return game // nothing left to do
 
     const saved = await store.update(game, { ...patch, updated_at: new Date(now()).toISOString() })
@@ -64,13 +66,19 @@ export async function handle(
   throw new Refused('busy')
 }
 
-async function create(store: Store, player: string, color: Side): Promise<GameRow> {
+async function create(
+  store: Store,
+  player: string,
+  color: Side,
+  clock?: ClockName,
+): Promise<GameRow> {
   await store.closeRooms(player)
   for (let i = 0; i < TRIES; i++) {
     const game = await store.insert({
       code: newCode(),
       [color === 'w' ? 'white_id' : 'black_id']: player,
       fen: new Chess().fen(),
+      ...(clock && CLOCKS[clock]),
     })
     if (game) return game
   }
@@ -83,13 +91,23 @@ function join(game: GameRow, player: string, now: number): Patch | null {
   if (game.status === 'finished' || now - Date.parse(game.created_at) > ROOM_MS) {
     throw new Refused('not-found')
   }
-  return { status: 'active', [game.white_id ? 'black_id' : 'white_id']: player }
+  return {
+    status: 'active',
+    [game.white_id ? 'black_id' : 'white_id']: player,
+    // White's time starts to run
+    ...(game.initial_ms !== null && {
+      white_ms: game.initial_ms,
+      black_ms: game.initial_ms,
+      turn_started_at: new Date(now).toISOString(),
+    }),
+  }
 }
 
 function change(
   game: GameRow,
   player: string,
   action: Exclude<Action, { type: 'create' | 'join' }>,
+  now: number,
 ): Patch | null {
   const side = sideOf(game, player)
   if (!side) throw new Refused('not-found') // a stranger does not even learn that it exists
@@ -100,6 +118,27 @@ function change(
   }
   if (game.status !== 'active') throw new Refused('not-active')
 
+  const left = timeLeft(game, now)
+  if (left === null) return decide(game, side, action)
+
+  // Then the game is over, whatever the player asked for
+  const patch = left > 0 ? decide(game, side, action) : outOfTime(game)
+  const clock = turnOf(game) === 'w' ? 'white_ms' : 'black_ms'
+  if (patch?.status === 'finished') {
+    return { ...patch, [clock]: Math.max(left, 0), turn_started_at: null }
+  }
+  if (patch?.moves) {
+    const turn_started_at = new Date(now).toISOString()
+    return { ...patch, [clock]: left + (game.increment_ms ?? 0), turn_started_at }
+  }
+  return patch
+}
+
+function decide(
+  game: GameRow,
+  side: Side,
+  action: Exclude<Action, { type: 'create' | 'join' | 'cancel' }>,
+): Patch | null {
   const rival = side === 'w' ? 'b' : 'w'
   switch (action.type) {
     case 'move':
@@ -113,7 +152,27 @@ function change(
     case 'accept-draw':
       if (game.draw_offered_by !== rival) throw new Refused('no-offer')
       return end('draw', 'agreement')
+    case 'claim-timeout':
+      return null // there is time left. The answer tells the phone how much
   }
+}
+
+function turnOf(game: GameRow): Side {
+  return game.ply % 2 === 0 ? 'w' : 'b'
+}
+
+/** What the side to move has left, by the server's time only. Null without clocks. */
+function timeLeft(game: GameRow, now: number): number | null {
+  const ms = turnOf(game) === 'w' ? game.white_ms : game.black_ms
+  if (ms === null || game.turn_started_at === null) return null
+  return ms - Math.max(0, now - Date.parse(game.turn_started_at))
+}
+
+/** The side to move loses, unless the rival has only a king left, which can never win. */
+function outOfTime(game: GameRow): Patch {
+  const winner = turnOf(game) === 'w' ? 'b' : 'w'
+  const pieces = new Chess(game.fen).board().flat().filter((piece) => piece?.color === winner)
+  return end(pieces.length > 1 ? winner : 'draw', 'timeout')
 }
 
 function move(game: GameRow, side: Side, ply: number, text: string): Patch {
@@ -172,10 +231,12 @@ function newCode(): string {
 
 /** Trusts nothing: anyone can send anything to the server. */
 function readAction(request: unknown): Action {
-  const { type, color, code, id, ply, move } = (request ?? {}) as Record<string, unknown>
+  const { type, color, clock, code, id, ply, move } = (request ?? {}) as Record<string, unknown>
   switch (type) {
     case 'create':
-      if (color === 'w' || color === 'b') return { type, color }
+      if (color !== 'w' && color !== 'b') break
+      if (clock === undefined) return { type, color }
+      if (isClock(clock)) return { type, color, clock }
       break
     case 'join': {
       const read = typeof code === 'string' ? readCode(code) : null
@@ -187,6 +248,7 @@ function readAction(request: unknown): Action {
         return { type, id, ply: ply as number, move }
       }
       break
+    case 'claim-timeout':
     case 'resign':
     case 'offer-draw':
     case 'accept-draw':
@@ -194,6 +256,10 @@ function readAction(request: unknown): Action {
       if (isId(id)) return { type, id }
   }
   throw new Refused('bad-request')
+}
+
+function isClock(clock: unknown): clock is ClockName {
+  return typeof clock === 'string' && Object.hasOwn(CLOCKS, clock)
 }
 
 function isId(id: unknown): id is string {

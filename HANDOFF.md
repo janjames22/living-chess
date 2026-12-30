@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 30 December 2026:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game.
-**Next:** those three phone checks. Then the owner chooses between milestone 5, the final art, which needs fal.ai and costs money, and milestone 6, clocks and quick match.
+**Status, 30 December 2026:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, on the real server and the web.
+**Next:** the owner tries the clocks between two phones. Then emotes and quick match. The three phone checks are still open, and milestone 5, the final art, can start whenever the owner wants to pay for it.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -144,7 +144,7 @@ The first plan measured point 3 before the rival's reply and had no point 4. Tha
 
 ## 7. Online play
 
-**Data.** One table, `games`: `id`, `code`, `white_id`, `black_id`, `status` (waiting, active, finished), `result`, `end_reason`, `moves` (full list, in order), `fen`, `ply`, `initial_ms`, `increment_ms`, `white_ms`, `black_ms`, `turn_started_at`, `draw_offered_by`, `created_at`, `updated_at`.
+**Data.** One table, `games`: `id`, `code`, `white_id`, `black_id`, `status` (waiting, active, finished), `result`, `end_reason`, `moves` (full list, in order), `fen`, `ply`, `initial_ms`, `increment_ms`, `white_ms`, `black_ms`, `turn_started_at`, `draw_offered_by`, `created_at`, `updated_at`. In a game without clocks, the five clock columns are empty.
 
 **Server.** One Edge Function, `game-action`, handles create, join, move, resign, offer draw, accept draw and claim timeout. For a move, it:
 
@@ -154,7 +154,16 @@ The first plan measured point 3 before the rival's reply and had no point 4. Tha
 4. takes the time used off the player's clock, using server time only, then adds the increment
 5. saves the move, position and result in one update that succeeds only if `ply` has not changed
 
-It also handles cancelling a room that is still empty. The rules are in `supabase/functions/game-action/handle.ts`, which knows nothing about Supabase, so the unit tests and the browser tests run the same file. `protocol.ts` beside it is shared with the app. The clock columns exist but stay empty until milestone 6, and so do step 4 and claim timeout.
+It also handles cancelling a room that is still empty. The rules are in `supabase/functions/game-action/handle.ts`, which knows nothing about Supabase, so the unit tests and the browser tests run the same file. `protocol.ts` beside it is shared with the app.
+
+**Clocks.** Whoever opens a room picks 5 minutes + 3 seconds a move, 10 + 5 (already chosen), 15 + 10, or no clock. The list is `CLOCKS` in `protocol.ts`. White's time starts when the friend joins.
+
+- Only the server ends a game on time. At zero, either phone sends `claim-timeout`, and the server looks at its own time. Anything a player sends after their time is up also ends the game. If both players are away, it ends when one of them comes back.
+- The side that runs out loses. If the rival has only a king left, it is a draw.
+- A phone's own time can be wrong, so every answer carries `server_now`, and the app goes by that. In the database it is a function that can be asked for like a column.
+- Your move stops your clock on the screen at once. With no connection your clock runs on, because on the server it does too.
+- Under 20 seconds a clock turns red and shows tenths, and the camera stops moving in on fights.
+- Publish in this order: database, function, web. The new app asks for `server_now`, which the old database does not have.
 
 **App.** `src/online/onlineGame.ts` plays the rival's side and sends yours, through the same `play()` as everyone else. Your move shows at once. If the server refuses it, the board jumps back to the server's game. `supabaseServer.ts` is the only file that knows Supabase, and it connects at the first online action, never before. The online game is saved apart from the friend or bot game, which comes back afterwards.
 
@@ -181,6 +190,7 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
   npx supabase config diff                   # then: npx supabase config push
   npx supabase functions deploy game-action --use-api
   ```
+  When Claude runs these, the push and the deploy also need `--yes`, once the owner has agreed.
 - The function runs beside the database (`VITE_SUPABASE_REGION`). That cut a move from about 1.6 to 0.4 seconds. From the owner's computer, the other player sees a move after about 1 second. A project nearer to the players would be faster still, but a project can't move, so that means a new one.
 
 **On the web.** GitHub Pages is on, with GitHub Actions as its source. Every push to `main` puts the game on https://janjames22.github.io/living-chess/ (`.github/workflows/pages.yml`).
@@ -310,7 +320,8 @@ It can start any time after milestone 2, once fal.ai is connected.
 
 ### Milestone 6: Clocks and quick match
 
-- [ ] Chess clocks, emotes and reconnecting
+- [x] Chess clocks for online games
+- [ ] Emotes and reconnecting
 - [ ] Quick match with a stranger
 
 **Done when** a player who leaves loses on time, and both phones always show the same result.
@@ -405,6 +416,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 30 Dec 2026 | Milestone 6, first item: clocks for online games, as section 7 now describes. The time stands beside each side's taken pieces, and 15 of them still fit next to it on a 320 px phone. Tests cover time used and added, a player who walks away, both away, a late move, a phone whose time is wrong, and a browser game lost on time. The new migration was tried in a throwaway Postgres. Photos of a capture show that the camera stays still when time is short. Then published it. On the real server, two browsers showed the same times, and the one that stayed won when the other walked away | The owner plays a game with clocks on two phones. Then emotes and reconnecting |
 | 30 Dec 2026 | Milestone 4, the code. The table and its rights, the server function, guest sign-in, rooms, live moves, giving up, draw offers and coming back to a game. A lost connection, a lost answer and a refused move all end with both phones on the server's game. The rights were tried in a throwaway Postgres: players read only their own games and can't write. The owner said yes to the web, so a workflow for GitHub Pages is ready. Then set up the real project, played a whole game through it with two browsers, and tried to cheat: every attempt was refused | Done: the owner played online between two phones, and it worked. Next are the phone checks at the top, then milestone 5 or 6 |
 | 29 Dec 2026 | Milestone 3, last item. The built app saves every file on the phone during the first visit, opens from that copy, and can be installed. Its icon is Bram, drawn from the game's own art. A new version waits until the app is opened again. The bot's spare code, used when its worker fails, is now part of the app, because an update could delete that file during a game. Three browser tests build the app, really stop its server, and bring in a new version during a game. Also done, outside the test files: installed the game in a full browser and started it from its icon with the server off, also in a sub-folder, and finished a whole game at every level at Full speed with no network, where no frame took longer than 17 ms | The owner decides whether the game may go on the web. Then milestone 4: Online with a friend |
 | 29 Dec 2026 | Milestone 3, first item: the bot, at five levels, as section 6 now describes. `src/core/match.ts` knows who sits where: taps only move your own side, the board stays on your side, Flip shows only between friends, and Undo goes back to your last turn. New game became a window with the rival, the level and your colour, and the result window has Play again. Saved games from before still open. Tests: legal moves at every level, the won endings, stale answers, undo, saving, and four browser tests, one of them with the network off. Also played, outside the test files: a whole game at every level in the built app with no network, and level 5 thinking while the animation runs, with no pause over 50 ms | Milestone 3, second item: installs and opens with no internet |

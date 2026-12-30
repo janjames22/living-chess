@@ -182,3 +182,90 @@ describe('the end', () => {
     await refuses('ben', { type: 'accept-draw' }, 'no-offer')
   })
 })
+
+describe('the clocks', () => {
+  const START = Date.parse('2027-01-01T12:00:00Z')
+  const at = (ms: number) => new Date(START + ms).toISOString()
+
+  /** Ann has White. Every request says at which moment it reaches the server. */
+  async function setUpClock(clock: string | undefined = '5+3') {
+    const { store, games } = createMemoryStore()
+    const ask = (ms: number, player: string, action: object) =>
+      handle(store, player, { id: games[0]?.id, ...action }, () => START + ms)
+    await ask(0, 'ann', { type: 'create', color: 'w', clock })
+    games[0].created_at = at(0)
+    await ask(60_000, 'ben', { type: 'join', code: games[0].code })
+    const move = (ms: number, text: string) => {
+      const { ply } = games[0]
+      return ask(ms, ply % 2 ? 'ben' : 'ann', { type: 'move', ply, move: text })
+    }
+    return { games, ask, move }
+  }
+
+  it('start when the friend joins, not while the room is empty', async () => {
+    const { games } = await setUpClock()
+    expect(games[0]).toMatchObject({ white_ms: 300_000, black_ms: 300_000, turn_started_at: at(60_000) })
+  })
+
+  it('take off the time used, and add the increment', async () => {
+    const { games, move } = await setUpClock()
+    await move(70_000, 'e2e4')
+    expect(games[0]).toMatchObject({ white_ms: 293_000, black_ms: 300_000, turn_started_at: at(70_000) })
+    await move(100_000, 'e7e5')
+    expect(games[0]).toMatchObject({ white_ms: 293_000, black_ms: 273_000, turn_started_at: at(100_000) })
+  })
+
+  it('end the game once the time is up, and not a moment sooner', async () => {
+    const { ask, games } = await setUpClock()
+    expect(await ask(359_999, 'ben', { type: 'claim-timeout' })).toMatchObject({ status: 'active' })
+    expect(games[0].turn_started_at).toBe(at(60_000))
+    expect(await ask(360_000, 'ben', { type: 'claim-timeout' })).toMatchObject({
+      ...{ status: 'finished', result: 'b', end_reason: 'timeout' },
+      ...{ white_ms: 0, black_ms: 300_000, turn_started_at: null },
+    })
+    await expect(ask(360_001, 'ann', { type: 'claim-timeout' })).rejects.toMatchObject({ reason: 'not-active' })
+  })
+
+  it.each([{ type: 'move', ply: 0, move: 'e2e4' }, { type: 'offer-draw' }, { type: 'resign' }])(
+    'do not let a player do anything after their time: %j',
+    async (action) => {
+      const { ask, games } = await setUpClock()
+      await ask(360_000, 'ann', action)
+      expect(games[0]).toMatchObject({ result: 'b', end_reason: 'timeout', moves: [], ply: 0 })
+    },
+  )
+
+  it('stand still after the game, however it ended', async () => {
+    const gaveUp = await setUpClock()
+    await gaveUp.ask(70_000, 'ben', { type: 'resign' })
+    const stopped = { white_ms: 290_000, black_ms: 300_000, turn_started_at: null }
+    expect(gaveUp.games[0]).toMatchObject({ end_reason: 'resignation', ...stopped })
+
+    const mate = await setUpClock()
+    for (const text of ['f2f3', 'e7e5', 'g2g4']) await mate.move(60_000, text)
+    await mate.move(65_000, 'd8h4')
+    expect(mate.games[0]).toMatchObject({ end_reason: 'checkmate', black_ms: 298_000, turn_started_at: null })
+  })
+
+  it('give a draw when the rival has only a king left', async () => {
+    const { ask, games } = await setUpClock()
+    games[0].fen = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1'
+    expect(await ask(360_000, 'ben', { type: 'claim-timeout' })).toMatchObject({
+      ...{ status: 'finished', result: 'draw', end_reason: 'timeout' },
+    })
+  })
+
+  it('are not there unless they are asked for, and only the ones on offer', async () => {
+    const { store, games } = createMemoryStore()
+    const none = await handle(store, 'ann', { type: 'create', color: 'w' })
+    await handle(store, 'ben', { type: 'join', code: none.code })
+    const claim = { type: 'claim-timeout', id: none.id }
+    const later = () => Date.now() + 1e10
+    expect(await handle(store, 'ben', claim, later)).toMatchObject({ status: 'active', white_ms: null })
+    expect(games).toHaveLength(1)
+    for (const clock of ['1+0', 'toString', 5, null]) {
+      const request = { type: 'create', color: 'w', clock }
+      await expect(handle(store, 'ann', request)).rejects.toMatchObject({ reason: 'bad-request' })
+    }
+  })
+})

@@ -15,6 +15,9 @@ export function statusText(
       return `Checkmate! ${winnerText(result.winner, you, rival)}`
     case 'resignation':
       return result.winner === you ? `${rival} gave up. You win` : 'You gave up'
+    case 'timeout':
+      if (!result.winner) return 'Draw: time ran out'
+      return `Time's up! ${winnerText(result.winner, you, rival)}`
     case 'agreement':
       return 'You agreed to a draw'
     case 'stalemate':
@@ -55,6 +58,14 @@ export function resultText(
       return {
         title: `${winnerText(result.winner, you, rival)}!`,
         reason: result.winner === you ? 'Your rival gave up.' : 'You gave up.',
+      }
+    case 'timeout':
+      if (!result.winner) {
+        return { title: "It's a draw", reason: 'Time ran out, but a king alone cannot win.' }
+      }
+      return {
+        title: `${winnerText(result.winner, you, rival)}!`,
+        reason: `${result.winner === you ? 'Your rival' : 'You'} ran out of time.`,
       }
     case 'agreement':
       return { title: "It's a draw", reason: 'You both agreed to it.' }

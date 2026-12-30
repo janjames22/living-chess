@@ -48,9 +48,9 @@ export default function App({ game, side, stage, match, online }: Props) {
         )}
         <Settings stage={stage} />
       </header>
-      <CapturedTray game={game} color="b" near={bottom === 'b'} />
+      <CapturedTray game={game} color="b" near={bottom === 'b'} online={online} />
       <BoardView game={game} side={side} stage={stage} />
-      <CapturedTray game={game} color="w" near={bottom === 'w'} />
+      <CapturedTray game={game} color="w" near={bottom === 'w'} online={online} />
       <div className="controls">
         {online && playsOnline ? (
           <OnlineControls online={online} onNewGame={askNewGame} />

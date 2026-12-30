@@ -1,9 +1,7 @@
 import { withSupabase } from '@supabase/server'
 import { handle, Refused, type Store } from './handle.ts'
-import type { GameRow } from './protocol.ts'
+import { COLUMNS, type GameRow } from './protocol.ts'
 
-const COLUMNS =
-  'id, code, white_id, black_id, status, result, end_reason, moves, fen, ply, draw_offered_by, created_at, updated_at'
 const TAKEN = '23505' // the database's word for "this code exists already"
 
 export default {

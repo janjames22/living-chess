@@ -4,7 +4,8 @@ import type { GameRow } from '../../supabase/functions/game-action/protocol'
 /** The table `games` in memory, for tests. The server's own rules run on top of it. */
 export function createMemoryStore(onUpdate: (row: GameRow) => void = () => undefined) {
   const games: GameRow[] = []
-  const copy = (row: GameRow | undefined) => (row ? structuredClone(row) : null)
+  const copy = (row: GameRow | undefined) =>
+    row ? { ...structuredClone(row), server_now: new Date().toISOString() } : null
 
   const store: Store = {
     byId: async (id) => copy(games.find((game) => game.id === id)),
@@ -24,8 +25,14 @@ export function createMemoryStore(onUpdate: (row: GameRow) => void = () => undef
         fen: '',
         ply: 0,
         draw_offered_by: null,
+        initial_ms: null,
+        increment_ms: null,
+        white_ms: null,
+        black_ms: null,
+        turn_started_at: null,
         created_at: now,
         updated_at: now,
+        server_now: now,
         ...game,
       }
       games.push(row)

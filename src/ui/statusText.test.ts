@@ -33,6 +33,18 @@ describe('statusText', () => {
     expect(resultText({ winner: null, reason: 'agreement' }, 'w', 'b', 'Rival').title).toBe("It's a draw")
   })
 
+  it('says who ran out of time', () => {
+    const late: Result = { winner: 'w', reason: 'timeout' }
+    const state = { turn: 'b', inCheck: false, result: late } as const
+    expect(statusText(state, 'w', 'Rival')).toBe("Time's up! You win")
+    expect(statusText(state, 'b', 'Rival')).toBe("Time's up! Rival wins")
+    expect(resultText(late, 'b', 'w', 'Rival').reason).toBe('Your rival ran out of time.')
+    expect(resultText(late, 'b', 'b', 'Rival').reason).toBe('You ran out of time.')
+    const draw: Result = { winner: null, reason: 'timeout' }
+    expect(statusText({ ...state, result: draw }, 'w', 'Rival')).toBe('Draw: time ran out')
+    expect(resultText(draw, 'b', 'w', 'Rival').title).toBe("It's a draw")
+  })
+
   it.each<[Result, string]>([
     [{ winner: 'w', reason: 'checkmate' }, 'Checkmate! White wins'],
     [{ winner: 'b', reason: 'checkmate' }, 'Checkmate! Black wins'],

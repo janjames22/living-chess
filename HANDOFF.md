@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 30 December 2026:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web.
-**Next:** the owner tries the clocks, emotes and away sign between two phones. Then quick match, with a way to mute a stranger. The three phone checks are still open, and milestone 5, the final art, can start whenever the owner wants to pay for it.
+**Status, 30 December 2026:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web. Quick match with a stranger is there too, so all of milestone 6 is built.
+**Next:** the owner tries the clocks, emotes, away sign and quick match between two phones, and then chooses between milestone 5, the final art, and milestone 7, Android. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open, and milestone 5, the final art, can start whenever the owner wants to pay for it.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -144,7 +144,7 @@ The first plan measured point 3 before the rival's reply and had no point 4. Tha
 
 ## 7. Online play
 
-**Data.** One table, `games`: `id`, `code`, `white_id`, `black_id`, `status` (waiting, active, finished), `result`, `end_reason`, `moves` (full list, in order), `fen`, `ply`, `initial_ms`, `increment_ms`, `white_ms`, `black_ms`, `turn_started_at`, `draw_offered_by`, `created_at`, `updated_at`. In a game without clocks, the five clock columns are empty.
+**Data.** One table, `games`: `id`, `code`, `quick`, `white_id`, `black_id`, `status` (waiting, active, finished), `result`, `end_reason`, `moves` (full list, in order), `fen`, `ply`, `initial_ms`, `increment_ms`, `white_ms`, `black_ms`, `turn_started_at`, `draw_offered_by`, `created_at`, `updated_at`. In a game without clocks, the five clock columns are empty.
 
 **Server.** One Edge Function, `game-action`, handles create, join, move, resign, offer draw, accept draw and claim timeout. For a move, it:
 
@@ -169,7 +169,13 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
 
 **Draw offers.** An offer stands until the rival accepts it or moves. If both offer, it is a draw.
 
-**Emotes.** The six are in `src/online/emotes.ts`. They go from phone to phone as a broadcast on the game's own channel, so nothing is stored and the server function is not involved. A rule on `realtime.messages` lets only the two players send there. The app shows only its own six, for 3 seconds, and drops any that come faster than one per 1.5 seconds. Your own shows once Supabase says it has it. The channel stays open after the game until you leave, for a last "Good game!". Quick match will need a way to mute a stranger.
+**Quick match.** "Anyone" in the New game window pairs two strangers, 10 minutes + 5 seconds each, with colours by chance.
+
+- The one who waits sits in a normal game with `quick` set and one empty seat. The app sends `quick` again every 10 seconds, only while it is on the screen. The server forgets a player it has not heard from for 25 seconds.
+- Two may wait in rooms of their own. Then the later one moves to the earlier one's room, closing their own first. So nobody ends up in two games, and the answer to `quick` can be another game than before.
+- Until both have moved, either player may cancel, and nobody loses. That is for strangers who never show up. If a player has a quick match going, `quick` brings them back to it.
+
+**Emotes.** The six are in `src/online/emotes.ts`. They go from phone to phone as a broadcast on the game's own channel, so nothing is stored and the server function is not involved. A rule on `realtime.messages` lets only the two players send there. The app shows only its own six, for 3 seconds, and drops any that come faster than one per 1.5 seconds. Your own shows once Supabase says it has it. The channel stays open after the game until you leave, for a last "Good game!". "Mute rival" in the same window hides the rival's for that game.
 
 **A rival who is away.** Each phone says on the game's channel whether the game is on its screen (Supabase Presence). When the rival closes the game, opens another app or loses the connection, the title turns gold after 5 seconds and says "Brave Rook 42 is away". It changes nothing in the game: the clock decides. The sign shows only for a rival who was seen in this game before, because an app from before this feature never announces itself.
 
@@ -327,7 +333,7 @@ It can start any time after milestone 2, once fal.ai is connected.
 - [x] Chess clocks for online games
 - [x] Six emotes
 - [x] Reconnecting: show when the rival is away
-- [ ] Quick match with a stranger
+- [x] Quick match with a stranger, and muting a rival
 
 **Done when** a player who leaves loses on time, and both phones always show the same result.
 
@@ -383,6 +389,7 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | The icons in `public/icons` are a stand-in: Bram, as the board draws him now | When his art changes, make all four again. The maskable one keeps him inside the middle 80%, because Android may cut off the rest. The iPhone one has no see-through corners |
 | A longer line above the board wraps on a 320 px phone, and then the board moves | Keep the texts in `src/ui/statusText.ts` as short as "Checkmate! Black wins" |
 | Right after dependencies or files change, the development server may reload the page during a browser test, which then fails with "Execution context was destroyed" or a move that did not happen | Run the tests again before looking for a bug |
+| When the Mac is busy (Spotlight, iCloud), different browser tests fail each time | Look at `uptime`. If the load is far above 8, wait, or run `npm run e2e -- --workers 2` |
 | A cloud session has Node 22 | Download the Node 24 Linux x64 build from nodejs.org, unpack it and put its `bin` folder first on the PATH before `npm install`. Check with `node -v` |
 | In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
 | A cloud session's files are lost when its computer is recycled | Push to GitHub before stopping |
@@ -422,6 +429,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 30 Dec 2026 | Milestone 6, last item: quick match and muting, as section 7 now describes. Tests cover pairing, nine players asking at once for 12 rounds, two who wait apart, a closed app, cancelling, muting and a browser game between two strangers. The tests found that rooms of exactly the same moment never paired, so the id now decides. Then published it. On the real server, two browsers were paired after a 32-second wait, also from two separate rooms, and never with a phone that showed another app | The owner's phone checks, and then milestone 5 or 7 |
 | 30 Dec 2026 | Milestone 6, the away sign, as section 7 now describes. On a sideways phone, this sign, "No connection" and draw offers now show; before, they were hidden there. Tests cover another app on the screen, a short break, coming back after the rival left, an older app, and a cut connection in the browser. The changed rules were tried in a throwaway Postgres. Then published it. On the real server the sign came 6 to 7 seconds after a player left, and went within 4 seconds of their return | The owner tries clocks, emotes and the away sign on two phones. Then quick match |
 | 30 Dec 2026 | Milestone 6, emotes, as section 7 now describes. A speech button beside Give up and Offer draw opens the six, and a bubble shows on both phones beside the board. Tests cover both phones, after the game, a lost connection, nonsense and too many. The new rule was tried in a throwaway Postgres: a player may speak, a stranger may not. Then published it. On the real server, emotes arrived in about a third of a second, also after the game | The owner tries clocks and emotes on two phones. Then show when the rival is away |
 | 30 Dec 2026 | Milestone 6, first item: clocks for online games, as section 7 now describes. The time stands beside each side's taken pieces, and 15 of them still fit next to it on a 320 px phone. Tests cover time used and added, a player who walks away, both away, a late move, a phone whose time is wrong, and a browser game lost on time. The new migration was tried in a throwaway Postgres. Photos of a capture show that the camera stays still when time is short. Then published it. On the real server, two browsers showed the same times, and the one that stayed won when the other walked away | The owner plays a game with clocks on two phones. Then emotes and reconnecting |

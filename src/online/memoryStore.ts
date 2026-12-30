@@ -16,6 +16,7 @@ export function createMemoryStore(onUpdate: (row: GameRow) => void = () => undef
       const row: GameRow = {
         id: crypto.randomUUID(),
         code: '',
+        quick: false,
         white_id: null,
         black_id: null,
         status: 'waiting',
@@ -44,6 +45,25 @@ export function createMemoryStore(onUpdate: (row: GameRow) => void = () => undef
       Object.assign(row, structuredClone(patch))
       onUpdate(structuredClone(row))
       return copy(row)
+    },
+    async ownQuick(player) {
+      const own = games.filter(
+        (game) => game.quick && game.status !== 'finished' && [game.white_id, game.black_id].includes(player),
+      )
+      return copy(own.at(-1))
+    },
+    async waitingQuick(player, since, before) {
+      const age = (game: GameRow) => game.created_at + game.id
+      return copy(
+        games.toSorted((a, b) => (age(a) < age(b) ? -1 : 1)).find(
+          (game) =>
+            game.quick &&
+            game.status === 'waiting' &&
+            ![game.white_id, game.black_id].includes(player) &&
+            game.updated_at > since &&
+            (!before || age(game) < age(before)),
+        ),
+      )
     },
     async closeRooms(player) {
       for (const row of games) {

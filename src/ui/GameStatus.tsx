@@ -4,7 +4,7 @@ import type { GameRow } from '../../supabase/functions/game-action/protocol'
 import type { Game } from '../core/game'
 import { yourSide, type Match } from '../core/match'
 import { guestName } from '../online/guestName'
-import type { Online, OnlineState } from '../online/onlineGame'
+import { isSearching, type Online, type OnlineState } from '../online/onlineGame'
 import { statusText } from './statusText'
 
 interface Props {
@@ -29,10 +29,11 @@ export function GameStatus({ game, match }: Props) {
 /** The same line for an online game, where the room can still be empty. */
 export function OnlineStatus({ game, match, online }: Props & { online: Online }) {
   const waiting = useStore(online, ({ row }) => row?.status === 'waiting')
+  const searching = useStore(online, ({ row }) => row !== null && isSearching(row))
   if (!waiting) return <GameStatus game={game} match={match} />
   return (
     <p className="status" role="status">
-      Waiting for a friend
+      {searching ? 'Looking for a rival' : 'Waiting for a friend'}
     </p>
   )
 }
@@ -56,6 +57,7 @@ function offersDraw(row: GameRow, you: Color): boolean {
 function titleText({ row, you, connected, rivalAway }: OnlineState): string {
   if (!row) return 'Living Chess'
   if (!connected) return 'No connection. Trying again…'
+  if (isSearching(row)) return 'Keep the game open'
   if (row.status === 'waiting') return `Room ${row.code}`
 
   const rivalId = you === 'w' ? row.black_id : row.white_id

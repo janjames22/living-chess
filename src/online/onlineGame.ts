@@ -20,6 +20,8 @@ const VERSION = 1
 // Live updates can be missed, so the app also looks for itself now and then
 const LOOK_MS = 15_000
 const RETRY_MS = 3_000
+// Keeps your place while you wait for a stranger. The server forgets you after 25 seconds
+const BEAT_MS = 10_000
 // After a player's time is up, leave a last move this long to arrive
 const GRACE_MS = 500
 
@@ -48,16 +50,21 @@ export interface OnlineState {
   canSay: boolean
   /** The rival was here, and has closed the game or lost the connection. */
   rivalAway: boolean
+  /** You don't want to see the rival's emotes in this game. */
+  muted: boolean
   /** Opens a room, and waits in it for a friend. */
   create(color: Color, clock?: ClockName): Promise<void>
   join(code: string): Promise<void>
-  /** Closes the room before anybody came. */
+  /** Looks for a stranger to play, and waits until there is one. */
+  findRival(): Promise<void>
+  /** Closes the room before anybody came, or ends a quick match before both have moved. */
   cancel(): Promise<void>
   resign(): Promise<void>
   offerDraw(): Promise<void>
   acceptDraw(): Promise<void>
   /** Shows an emote on both phones. */
   say(emote: Emote): Promise<void>
+  mute(muted: boolean): void
   /** Leaves the game without telling the server, and brings back the game this phone had before. */
   leave(): void
   /** Comes back to the online game that was going on when the app was closed. */
@@ -95,7 +102,10 @@ export function createOnline(
   let here = true
   /** You have seen the rival in this game. One with an older app never shows up, but is not away. */
   let met = false
+  /** The rival is on the line now. */
+  let there = false
   let missing: ReturnType<typeof setTimeout> | undefined
+  let beatAt = -Infinity
   let saying = false
   let heardAt = -Infinity
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -129,6 +139,7 @@ export function createOnline(
       const me = await server.enter()
       const row = await server.send(action)
       hear(row)
+      if (row.quick) beatAt = Date.now()
       sitDown(row, row.white_id === me ? 'w' : 'b')
     }
 
@@ -147,6 +158,7 @@ export function createOnline(
       said: { w: null, b: null },
       canSay: false,
       rivalAway: false,
+      muted: false,
 
       create: (color, clock) => ask(() => sit({ type: 'create', color, clock })),
 
@@ -157,12 +169,15 @@ export function createOnline(
         await ask(() => sit({ type: 'join', code }))
       },
 
+      findRival: () => ask(() => sit({ type: 'quick' })),
+
       async cancel() {
         const { row } = get()
         if (!row) return
         await ask(async () => {
-          await server.send({ type: 'cancel', id: row.id })
-          get().leave()
+          const closed = await server.send({ type: 'cancel', id: row.id })
+          if (row.status === 'waiting') get().leave()
+          else take(closed)
         })
       },
 
@@ -182,6 +197,12 @@ export function createOnline(
         else set({ problem: 'not-said' })
       },
 
+      mute(muted) {
+        const { you, said } = get()
+        set({ muted, said: { ...said, [you === 'w' ? 'b' : 'w']: null } })
+        save()
+      },
+
       leave() {
         if (!get().row) return
         stop()
@@ -194,7 +215,7 @@ export function createOnline(
 
       resume() {
         const saved = readSaved(openStorage)
-        if (saved) sitDown(saved.row, saved.you, saved.met)
+        if (saved) sitDown(saved.row, saved.you, saved)
       },
 
       refresh() {
@@ -212,10 +233,10 @@ export function createOnline(
   })
 
   /** Puts a game on the board, and starts to follow it. */
-  function sitDown(row: GameRow, you: Color, seen = false): void {
+  function sitDown(row: GameRow, you: Color, before = { met: false, muted: false }): void {
     stop()
-    met = seen
-    online.setState({ row, you, problem: null, connected: true })
+    met = before.met
+    online.setState({ row, you, problem: null, connected: true, muted: before.muted })
     match.getState().seat({ ...match.getState(), rival: 'online', you })
     game.getState().load(row.moves)
     save()
@@ -239,6 +260,8 @@ export function createOnline(
     line?.stop()
     line = undefined
     clearTimeout(missing)
+    missing = undefined
+    there = false
     for (const timer of Object.values(speech)) clearTimeout(timer)
     online.setState({ canSay: false, rivalAway: false, said: { w: null, b: null } })
   }
@@ -257,22 +280,36 @@ export function createOnline(
     speech[color] = setTimeout(() => say(null), SPEECH_MS)
   }
 
-  function meetRival(there: boolean): void {
-    clearTimeout(missing)
-    if (!there) {
-      if (met) missing = setTimeout(() => online.setState({ rivalAway: true }), AWAY_MS)
-      return
+  function meetRival(now: boolean): void {
+    there = now
+    if (there && !met) {
+      met = true
+      save()
     }
-    online.setState({ rivalAway: false })
-    if (met) return
-    met = true
-    save()
+    checkRival()
+  }
+
+  /** Says that the rival is away, once they have been for a while. */
+  function checkRival(): void {
+    const { row, rivalAway } = online.getState()
+    // A stranger has a new app for sure, so one who never shows up is away too
+    const expected = Boolean(row?.white_id && row.black_id) && (met || row?.quick === true)
+    if (there || !expected) {
+      clearTimeout(missing)
+      missing = undefined
+      if (rivalAway) online.setState({ rivalAway: false })
+    } else if (!missing && !rivalAway) {
+      missing = setTimeout(() => {
+        missing = undefined
+        online.setState({ rivalAway: true })
+      }, AWAY_MS)
+    }
   }
 
   function hearRival(message: unknown): void {
     const emote = readEmote(message)
-    const { you, canSay } = online.getState()
-    if (!emote || !canSay || Date.now() - heardAt < SPAM_MS) return
+    const { you, canSay, muted } = online.getState()
+    if (!emote || !canSay || muted || Date.now() - heardAt < SPAM_MS) return
     heardAt = Date.now()
     speak(you === 'w' ? 'b' : 'w', emote)
   }
@@ -289,6 +326,7 @@ export function createOnline(
     show()
     wind()
     checkLine()
+    checkRival()
     // The line stays open until you leave, for a last "Good game!"
     if (row.status === 'finished') clearTimeout(timer)
   }
@@ -395,6 +433,7 @@ export function createOnline(
           mustRead = false
           await look(id!)
         }
+        if (here()) await beat()
         if (here()) await sendMove(id!)
         if (here()) await claimTime(id!)
       }
@@ -413,7 +452,8 @@ export function createOnline(
     }
     const { row, connected } = online.getState()
     if (row?.status !== 'finished') {
-      timer = setTimeout(() => void work(true), connected ? LOOK_MS : RETRY_MS)
+      const wait = row && isSearching(row) ? BEAT_MS : LOOK_MS
+      timer = setTimeout(() => void work(true), connected ? wait : RETRY_MS)
     }
   }
 
@@ -426,6 +466,19 @@ export function createOnline(
   async function look(id: string): Promise<void> {
     const row = await server.read(id)
     if (row) take(row)
+  }
+
+  /** Tells the server that you still look for a rival. It may have found you a seat in another game. */
+  async function beat(): Promise<void> {
+    const { row } = online.getState()
+    if (!row || !isSearching(row) || !here || Date.now() - beatAt < BEAT_MS) return
+    const me = await server.enter()
+    const found = await server.send({ type: 'quick' })
+    beatAt = Date.now()
+    if (online.getState().row?.id !== row.id) return // you have stopped looking
+    if (found.id === row.id) return take(found)
+    hear(found)
+    sitDown(found, found.white_id === me ? 'w' : 'b')
   }
 
   async function sendMove(id: string): Promise<void> {
@@ -444,9 +497,9 @@ export function createOnline(
   }
 
   function save(): void {
-    const { row, you } = online.getState()
+    const { row, you, muted } = online.getState()
     try {
-      if (row) openStorage().setItem(KEY, JSON.stringify({ version: VERSION, row, you, met }))
+      if (row) openStorage().setItem(KEY, JSON.stringify({ version: VERSION, row, you, met, muted }))
       else openStorage().removeItem(KEY)
     } catch {
       // Storage is full or switched off. The game goes on, but closing the app loses it
@@ -466,6 +519,11 @@ export function createOnline(
   return online
 }
 
+/** Waiting for a stranger. */
+export function isSearching({ quick, status }: GameRow): boolean {
+  return quick && status === 'waiting'
+}
+
 function startsWith(moves: string[], start: string[]): boolean {
   return start.every((move, i) => move === moves[i])
 }
@@ -473,6 +531,10 @@ function startsWith(moves: string[], start: string[]): boolean {
 /** An ending that chess.js can't see on the board. */
 function resultOf(row: GameRow): Result | null {
   if (row.end_reason === 'agreement') return { winner: null, reason: 'agreement' }
+  // An empty room that was closed is not a game
+  if (row.end_reason === 'cancelled' && row.white_id && row.black_id) {
+    return { winner: null, reason: 'cancelled' }
+  }
   if (row.end_reason === 'timeout' && row.result === 'draw') return { winner: null, reason: 'timeout' }
   if (row.result !== 'w' && row.result !== 'b') return null
   if (row.end_reason !== 'resignation' && row.end_reason !== 'timeout') return null
@@ -492,11 +554,12 @@ function readClock(row: GameRow, ahead: number): Clock | null {
 
 function readSaved(
   openStorage: () => Storage,
-): { row: GameRow; you: Color; met: boolean } | null {
+): { row: GameRow; you: Color; met: boolean; muted: boolean } | null {
   try {
     const saved = JSON.parse(openStorage().getItem(KEY) ?? 'null')
     if (saved?.version !== VERSION || !Array.isArray(saved.row?.moves)) return null
-    return { row: saved.row, you: saved.you === 'b' ? 'b' : 'w', met: saved.met === true }
+    const { row, you, met, muted } = saved
+    return { row, you: you === 'b' ? 'b' : 'w', met: met === true, muted: muted === true }
   } catch {
     return null
   }

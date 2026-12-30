@@ -18,6 +18,8 @@ export function statusText(
     case 'timeout':
       if (!result.winner) return 'Draw: time ran out'
       return `Time's up! ${winnerText(result.winner, you, rival)}`
+    case 'cancelled':
+      return 'Game cancelled'
     case 'agreement':
       return 'You agreed to a draw'
     case 'stalemate':
@@ -67,6 +69,8 @@ export function resultText(
         title: `${winnerText(result.winner, you, rival)}!`,
         reason: `${result.winner === you ? 'Your rival' : 'You'} ran out of time.`,
       }
+    case 'cancelled':
+      return { title: 'Game cancelled', reason: 'It ended before both had moved. Nobody wins or loses.' }
     case 'agreement':
       return { title: "It's a draw", reason: 'You both agreed to it.' }
     case 'stalemate':

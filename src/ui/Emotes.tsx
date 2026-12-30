@@ -7,7 +7,7 @@ import { Dialog } from './Dialog'
 
 /** Opens the six things to say. Only while the rival can hear them. */
 export function EmoteButton({ online }: { online: Online }) {
-  const { you, said, canSay, say } = useStore(online)
+  const { you, said, canSay, say, muted, mute } = useStore(online)
   const [open, setOpen] = useState(false)
   if (!canSay) return null
 
@@ -17,7 +17,6 @@ export function EmoteButton({ online }: { online: Online }) {
         type="button"
         className="emote-button"
         aria-label="Say something"
-        disabled={said[you] !== null}
         onClick={() => setOpen(true)}
       >
         💬
@@ -29,6 +28,7 @@ export function EmoteButton({ online }: { online: Online }) {
               <button
                 key={name}
                 type="button"
+                disabled={said[you] !== null}
                 onClick={() => {
                   setOpen(false)
                   void say(name)
@@ -38,6 +38,14 @@ export function EmoteButton({ online }: { online: Online }) {
                 {EMOTES[name].text}
               </button>
             ))}
+          </div>
+          <div className="dialog-buttons">
+            <button type="button" onClick={() => mute(!muted)}>
+              {muted ? 'Unmute rival' : 'Mute rival'}
+            </button>
+            <button type="button" onClick={() => setOpen(false)}>
+              Close
+            </button>
           </div>
         </Dialog>
       )}

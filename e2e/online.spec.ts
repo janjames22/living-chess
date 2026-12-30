@@ -167,6 +167,7 @@ test('the app returns to the game, and gets over a lost connection', async ({ br
 })
 
 test('the clocks run on both phones, and the one who waits too long loses', async ({ browser }) => {
+  test.slow() // it really waits for a clock to run out, and for a rival to be away
   const supabase = createPretendSupabase()
   const ann = await createPhone(browser, supabase)
   const ben = await createPhone(browser, supabase)
@@ -188,7 +189,7 @@ test('the clocks run on both phones, and the one who waits too long loses', asyn
   // They talk
   await ann.page.getByRole('button', { name: 'Say something' }).click()
   const words = ann.page.getByRole('dialog', { name: 'Say something' })
-  await expect(words.getByRole('button')).toHaveCount(6)
+  await expect(words.locator('.emotes button')).toHaveCount(6)
   await ann.page.screenshot({ path: 'test-results/online-emotes.png' })
   await words.getByRole('button', { name: 'Nice move!' }).click()
   await expect(ben.page.locator('.edge.far .speech')).toContainText('Nice move!')
@@ -216,16 +217,56 @@ test('the clocks run on both phones, and the one who waits too long loses', asyn
 
   // Most of Ben's time goes by, and all of it runs out while Ann watches
   const now = new Date().toISOString()
-  Object.assign(supabase.games[0], { black_ms: 9000, turn_started_at: now, updated_at: now })
+  Object.assign(supabase.games[0], { black_ms: 15_000, turn_started_at: now, updated_at: now })
   await open(ann.page)
   await open(ben.page)
   await expect(time(ben.page, 'Black')).toHaveClass('clock runs low')
-  await expect(time(ben.page, 'Black')).toHaveText(/^0:0\d\.\d$/)
+  await expect(time(ben.page, 'Black')).toHaveText(/^0:[01]\d\.\d$/)
   await ben.page.screenshot({ path: 'test-results/online-low-time.png' })
-  await expect(ann.page.getByRole('dialog', { name: 'You win!' })).toBeVisible({ timeout: 15_000 })
+  await expect(ann.page.getByRole('dialog', { name: 'You win!' })).toBeVisible({ timeout: 25_000 })
   await expect(ben.page.getByRole('dialog', { name: 'Rival wins!' })).toContainText('You ran out of time.')
   await expect(time(ben.page, 'Black')).toHaveText('0:00.0')
   await ben.page.screenshot({ path: 'test-results/online-time-up.png' })
+})
+
+test('two strangers find each other, and one of them would rather play the bot', async ({ browser }) => {
+  const supabase = createPretendSupabase()
+  const ann = await createPhone(browser, supabase)
+  const ben = await createPhone(browser, supabase)
+  const look = async (page: Page) => {
+    await page.getByRole('button', { name: 'New game' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New game' })
+    await dialog.getByRole('radio', { name: 'Online' }).tap()
+    await dialog.getByRole('radio', { name: 'Anyone' }).tap()
+    await page.screenshot({ path: 'test-results/quick-new-game.png' })
+    await dialog.getByRole('button', { name: 'Find a rival' }).click()
+  }
+  await open(ann.page)
+  await look(ann.page)
+  await expect(ann.status).toHaveText('Looking for a rival')
+  await ann.page.screenshot({ path: 'test-results/quick-looking.png' })
+  await open(ben.page)
+  await look(ben.page)
+  await expect(ben.status).toHaveText(/turn$/)
+  await expect(ann.status).toHaveText(/turn$/)
+  const starts = (await ann.status.textContent()) === 'Your turn' ? ann : ben
+  const waits = starts === ann ? ben : ann
+  await play(starts.page, new Chess(), 'e2e4')
+  await expect(waits.status).toHaveText('Your turn')
+  await waits.page.screenshot({ path: 'test-results/quick-started.png' })
+
+  await waits.page.getByRole('button', { name: 'Cancel game' }).click()
+  for (const { page } of [ann, ben]) {
+    await expect(page.getByRole('dialog', { name: 'Game cancelled' })).toBeVisible()
+  }
+  await ann.page.screenshot({ path: 'test-results/quick-cancelled.png' })
+  await ann.page.getByRole('dialog').getByRole('button', { name: 'New game' }).click()
+  await ann.page.getByRole('dialog', { name: 'New game' }).getByRole('button', { name: 'Cancel' }).click()
+  await look(ann.page)
+  await ann.page.getByRole('button', { name: 'Play the bot' }).click()
+  const dialog = ann.page.getByRole('dialog', { name: 'New game' })
+  await expect(dialog.getByRole('radio', { name: 'The bot' })).toBeChecked()
+  expect(supabase.games.filter(({ status }) => status !== 'finished')).toEqual([])
 })
 
 test('friend and bot games send nothing to the server', async ({ browser }) => {

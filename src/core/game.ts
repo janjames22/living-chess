@@ -20,6 +20,7 @@ export type Result =
         | 'too-few-pieces'
         | 'agreement'
         | 'timeout'
+        | 'cancelled'
     }
 
 /** The position after the last move, as chess.js sees it. */

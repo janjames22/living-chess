@@ -269,3 +269,117 @@ describe('the clocks', () => {
     }
   })
 })
+
+describe('a quick match', () => {
+  /** Time passes only when a test says so, also for the rooms' own dates. */
+  function setUpQueue() {
+    const { store, games } = createMemoryStore()
+    let time = Date.parse('2027-01-01T12:00:00Z')
+    const stamped: Store = {
+      ...store,
+      insert: (game) => {
+        const now = new Date(time).toISOString()
+        return store.insert({ created_at: now, updated_at: now, ...game })
+      },
+    }
+    const ask = (player: string, action: object) => handle(stamped, player, action, () => time)
+    const quick = (player: string) => ask(player, { type: 'quick' })
+    const wait = (ms: number) => void (time += ms)
+    const active = () => games.filter(({ status }) => status === 'active')
+    return { store: stamped, games, ask, quick, wait, active, now: () => time }
+  }
+
+  it('pairs two strangers, with clocks', async () => {
+    const { quick, active, wait } = setUpQueue()
+    const waiting = await quick('ann')
+    expect(waiting).toMatchObject({ status: 'waiting', quick: true, initial_ms: 600_000 })
+    wait(5000)
+    const game = await quick('ben')
+    expect(game).toMatchObject({ id: waiting.id, status: 'active', white_ms: 600_000, black_ms: 600_000 })
+    expect([game.white_id, game.black_id].sort()).toEqual(['ann', 'ben'])
+    expect((await quick('ann')).id).toBe(game.id) // asks again before she has heard of it
+    expect(active()).toHaveLength(1)
+  })
+
+  it('gives both colours to the one who waits', async () => {
+    const colors = new Set<string>()
+    for (let i = 0; i < 60; i++) colors.add((await setUpQueue().quick('ann')).white_id ? 'w' : 'b')
+    expect([...colors].sort()).toEqual(['b', 'w'])
+  })
+
+  it('never pairs a player with themselves, or with one who has stopped asking', async () => {
+    const { quick, wait, games } = setUpQueue()
+    const first = await quick('ann')
+    wait(10_000)
+    expect((await quick('ann')).id).toBe(first.id)
+    expect(games).toHaveLength(1)
+    wait(26_000) // Ann has closed the app
+    expect(await quick('ben')).toMatchObject({ status: 'waiting' })
+    expect(games).toHaveLength(2)
+  })
+
+  it('brings two together who wait in rooms of their own', async () => {
+    const { quick, wait, games, active } = setUpQueue()
+    const ann = await quick('ann')
+    wait(30_000)
+    const ben = await quick('ben')
+    expect(ben.id).not.toBe(ann.id)
+    wait(1000)
+    // Ann is back. She was first, so she stays, and Ben comes to her
+    expect(await quick('ann')).toMatchObject({ id: ann.id, status: 'waiting' })
+    expect(await quick('ben')).toMatchObject({ id: ann.id, status: 'active' })
+    expect(active()).toHaveLength(1)
+    expect(games[1]).toMatchObject({ status: 'finished', end_reason: 'cancelled' })
+  })
+
+  it('leaves nobody in two games when many ask at once', async () => {
+    const { quick, wait, active, games } = setUpQueue()
+    const players = Array.from({ length: 9 }, (_, i) => `player ${i}`)
+    for (let round = 0; round < 12; round++) {
+      await Promise.allSettled(players.map((player) => quick(player)))
+      wait(10_000)
+      for (const player of players) {
+        const seats = games.filter(
+          (game) => game.status !== 'finished' && [game.white_id, game.black_id].includes(player),
+        )
+        // Two empty rooms can't both start: a player leaves one before sitting down elsewhere
+        expect(seats.filter(({ status }) => status === 'active').length).toBeLessThanOrEqual(1)
+      }
+    }
+    expect(active()).toHaveLength(4) // and one is left over
+  })
+
+  it('can be cancelled until both have moved', async () => {
+    const { ask, quick } = setUpQueue()
+    await quick('ann')
+    const { id, white_id } = await quick('ben')
+    const [white, black] = white_id === 'ann' ? ['ann', 'ben'] : ['ben', 'ann']
+    await ask(white, { type: 'move', id, ply: 0, move: 'e2e4' })
+    const cancelled = { status: 'finished', result: null, end_reason: 'cancelled', turn_started_at: null }
+    expect(await ask(white, { type: 'cancel', id })).toMatchObject(cancelled)
+
+    await quick('ann')
+    const next = await quick('ben')
+    const [w, b] = next.white_id === 'ann' ? ['ann', 'ben'] : ['ben', 'ann']
+    await ask(w, { type: 'move', id: next.id, ply: 0, move: 'e2e4' })
+    await ask(b, { type: 'move', id: next.id, ply: 1, move: 'e7e5' })
+    await expect(ask(w, { type: 'cancel', id: next.id })).rejects.toMatchObject({ reason: 'not-active' })
+    expect(black).not.toBe(white)
+  })
+
+  it('does not let friends cancel a game that has started', async () => {
+    const { start, refuses } = await setUp()
+    await start()
+    await refuses('ann', { type: 'cancel' }, 'not-active')
+  })
+
+  it('brings you back to your game, but not to one whose time is up', async () => {
+    const { quick, wait, games } = setUpQueue()
+    await quick('ann')
+    const game = await quick('ben')
+    expect((await quick('ben')).id).toBe(game.id)
+    wait(601_000)
+    expect(await quick('ben')).toMatchObject({ status: 'waiting' })
+    expect(games[0]).toMatchObject({ status: 'finished', end_reason: 'timeout' })
+  })
+})

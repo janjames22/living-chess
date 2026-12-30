@@ -4,6 +4,8 @@ const port = 5173
 
 export default defineConfig({
   testDir: './e2e',
+  // A busy computer makes every step slower, and a test is a whole game
+  timeout: 90_000,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

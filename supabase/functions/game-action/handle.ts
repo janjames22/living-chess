@@ -3,6 +3,7 @@ import {
   CLOCKS,
   CODE_LENGTH,
   CODE_LETTERS,
+  QUICK_CLOCK,
   readCode,
   type Action,
   type ClockName,
@@ -13,11 +14,15 @@ import {
 } from './protocol.ts'
 
 const ROOM_MS = 24 * 60 * 60 * 1000 // a room that nobody joins closes after a day
+const FRESH_MS = 25_000 // a player who has not asked for this long is not waiting any more
 const TRIES = 4
+const QUICK_TRIES = 8 // more, because each lost race for a seat costs one
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const MOVE = /^([a-h][1-8])([a-h][1-8])([qrbn])?$/
 
 type Patch = Partial<GameRow>
+
+const CANCELLED: Patch = { status: 'finished', end_reason: 'cancelled' }
 
 /** Where the games are kept: the database, or a list in the tests. */
 export interface Store {
@@ -27,6 +32,14 @@ export interface Store {
   insert(game: Patch): Promise<GameRow | null>
   /** Changes the game only if its ply and status are still those of `seen`. Null if they are not. */
   update(seen: GameRow, patch: Patch): Promise<GameRow | null>
+  /** The quick match in which this player waits or plays, the newest first. */
+  ownQuick(player: string): Promise<GameRow | null>
+  /**
+   * The oldest quick match where somebody else waits, if they have asked since `since`.
+   * With `before`, only one that was opened earlier than that one. The id decides between
+   * two of the same moment.
+   */
+  waitingQuick(player: string, since: string, before?: GameRow): Promise<GameRow | null>
   /** Closes the rooms where this player is still waiting. */
   closeRooms(player: string): Promise<void>
 }
@@ -49,6 +62,7 @@ export async function handle(
 ): Promise<GameRow> {
   const action = readAction(request)
   if (action.type === 'create') return create(store, player, action.color, action.clock)
+  if (action.type === 'quick') return quick(store, player, now)
 
   // If the game changes between reading and saving, look again
   for (let i = 0; i < TRIES; i++) {
@@ -85,12 +99,61 @@ async function create(
   throw new Refused('busy')
 }
 
+/**
+ * Pairs two strangers. Everyone who waits asks again and again. So of two who began at the same
+ * moment, one finds the other at the next try: always the later one, or both would change seats.
+ */
+async function quick(store: Store, player: string, now: () => number): Promise<GameRow> {
+  for (let i = 0; i < QUICK_TRIES; i++) {
+    const time = now()
+    const updated_at = new Date(time).toISOString()
+
+    const mine = await store.ownQuick(player)
+    if (mine?.status === 'active') {
+      // Back to that game, unless a player's time is up
+      const patch = change(mine, player, { type: 'claim-timeout', id: mine.id }, time)
+      if (!patch) return mine
+      await store.update(mine, { ...patch, updated_at })
+      continue
+    }
+
+    const since = new Date(time - FRESH_MS).toISOString()
+    const room = await store.waitingQuick(player, since, mine ?? undefined)
+    if (room) {
+      // Leave your own first. If that fails, somebody has just sat down there
+      if (mine && !(await store.update(mine, { ...CANCELLED, updated_at }))) continue
+      const started = await store.update(room, { ...sit(room, player, time), updated_at })
+      if (started) return started
+    } else if (mine) {
+      const kept = await store.update(mine, { updated_at })
+      if (kept) return kept
+    } else {
+      await store.closeRooms(player)
+      const white = crypto.getRandomValues(new Uint8Array(1))[0] < 128
+      const game = await store.insert({
+        code: newCode(),
+        quick: true,
+        [white ? 'white_id' : 'black_id']: player,
+        fen: new Chess().fen(),
+        ...CLOCKS[QUICK_CLOCK],
+      })
+      if (game) return game
+    }
+  }
+  throw new Refused('busy')
+}
+
 function join(game: GameRow, player: string, now: number): Patch | null {
   if (sideOf(game, player)) return null // opened the link again
   if (game.status === 'active') throw new Refused('full')
   if (game.status === 'finished' || now - Date.parse(game.created_at) > ROOM_MS) {
     throw new Refused('not-found')
   }
+  return sit(game, player, now)
+}
+
+/** Takes the empty seat, and starts the game. */
+function sit(game: GameRow, player: string, now: number): Patch {
   return {
     status: 'active',
     [game.white_id ? 'black_id' : 'white_id']: player,
@@ -106,16 +169,13 @@ function join(game: GameRow, player: string, now: number): Patch | null {
 function change(
   game: GameRow,
   player: string,
-  action: Exclude<Action, { type: 'create' | 'join' }>,
+  action: Exclude<Action, { type: 'create' | 'join' | 'quick' }>,
   now: number,
 ): Patch | null {
   const side = sideOf(game, player)
   if (!side) throw new Refused('not-found') // a stranger does not even learn that it exists
 
-  if (action.type === 'cancel') {
-    if (game.status !== 'waiting') throw new Refused('not-active')
-    return { status: 'finished', end_reason: 'cancelled' }
-  }
+  if (action.type === 'cancel' && game.status === 'waiting') return CANCELLED
   if (game.status !== 'active') throw new Refused('not-active')
 
   const left = timeLeft(game, now)
@@ -137,7 +197,7 @@ function change(
 function decide(
   game: GameRow,
   side: Side,
-  action: Exclude<Action, { type: 'create' | 'join' | 'cancel' }>,
+  action: Exclude<Action, { type: 'create' | 'join' | 'quick' }>,
 ): Patch | null {
   const rival = side === 'w' ? 'b' : 'w'
   switch (action.type) {
@@ -152,6 +212,10 @@ function decide(
     case 'accept-draw':
       if (game.draw_offered_by !== rival) throw new Refused('no-offer')
       return end('draw', 'agreement')
+    case 'cancel':
+      // A stranger who never comes should not cost anybody a game
+      if (!game.quick || game.ply >= 2) throw new Refused('not-active')
+      return { ...CANCELLED, draw_offered_by: null }
     case 'claim-timeout':
       return null // there is time left. The answer tells the phone how much
   }
@@ -238,6 +302,8 @@ function readAction(request: unknown): Action {
       if (clock === undefined) return { type, color }
       if (isClock(clock)) return { type, color, clock }
       break
+    case 'quick':
+      return { type }
     case 'join': {
       const read = typeof code === 'string' ? readCode(code) : null
       if (read) return { type, code: read }

@@ -1,17 +1,40 @@
 import { useState } from 'react'
 import { useStore } from 'zustand'
-import type { Online } from '../online/onlineGame'
+import type { Rival } from '../core/match'
+import { isSearching, type Online } from '../online/onlineGame'
 import { roomLink } from '../online/roomLink'
 import { Dialog } from './Dialog'
 import { EmoteButton } from './Emotes'
 import { problemText } from './problemText'
 
+interface Props {
+  online: Online
+  /** Opens the New game window, with this rival picked. */
+  onNewGame: (rival?: Rival) => void
+}
+
 /** The buttons under the board during an online game. */
-export function OnlineControls({ online, onNewGame }: { online: Online; onNewGame: () => void }) {
+export function OnlineControls({ online, onNewGame }: Props) {
   const { row, you, busy, cancel, resign, offerDraw, acceptDraw } = useStore(online)
   const [open, setOpen] = useState<'code' | 'resign' | null>('code')
   if (!row) return null
 
+  if (isSearching(row)) {
+    const playBot = async () => {
+      await cancel()
+      if (!online.getState().row) onNewGame('bot')
+    }
+    return (
+      <>
+        <button type="button" disabled={busy} onClick={() => void cancel()}>
+          Stop looking
+        </button>
+        <button type="button" disabled={busy} onClick={() => void playBot()}>
+          Play the bot
+        </button>
+      </>
+    )
+  }
   if (row.status === 'waiting') {
     return (
       <>
@@ -28,7 +51,7 @@ export function OnlineControls({ online, onNewGame }: { online: Online; onNewGam
   if (row.status === 'finished') {
     return (
       <>
-        <button type="button" onClick={onNewGame}>
+        <button type="button" onClick={() => onNewGame()}>
           New game
         </button>
         <EmoteButton online={online} />
@@ -39,9 +62,15 @@ export function OnlineControls({ online, onNewGame }: { online: Online; onNewGam
   const offer = row.draw_offered_by
   return (
     <>
-      <button type="button" onClick={() => setOpen('resign')}>
-        Give up
-      </button>
+      {row.quick && row.ply < 2 ? (
+        <button type="button" disabled={busy} onClick={() => void cancel()}>
+          Cancel game
+        </button>
+      ) : (
+        <button type="button" onClick={() => setOpen('resign')}>
+          Give up
+        </button>
+      )}
       {offer && offer !== you ? (
         <button type="button" className="primary" disabled={busy} onClick={() => void acceptDraw()}>
           Accept draw

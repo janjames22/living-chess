@@ -20,12 +20,17 @@ export const CLOCKS = {
   '15+10': { initial_ms: 15 * 60_000, increment_ms: 10_000 },
 } as const
 
+/** The clock of every quick match, so that all who wait can be paired. */
+export const QUICK_CLOCK = '10+5'
+
 export type ClockName = keyof typeof CLOCKS
 
 /** One row of the table `games`. */
 export interface GameRow {
   id: string
   code: string
+  /** A game between strangers, who were paired by the server. */
+  quick: boolean
   white_id: string | null
   black_id: string | null
   status: 'waiting' | 'active' | 'finished'
@@ -53,10 +58,13 @@ export interface GameRow {
 export type Action =
   | { type: 'create'; color: Side; clock?: ClockName }
   | { type: 'join'; code: string }
+  /** Looks for a stranger. The app repeats it while it waits, which keeps its place. */
+  | { type: 'quick' }
   /** `ply` is how many moves came before this one. */
   | { type: 'move'; id: string; ply: number; move: string }
   /** `claim-timeout` asks the server to look whether a player's time is up. */
   | { type: 'claim-timeout' | 'resign' | 'offer-draw' | 'accept-draw'; id: string }
+  /** Closes an empty room, or a quick match in which not both have moved. */
   | { type: 'cancel'; id: string }
 
 /** Why the server said no. */
@@ -73,7 +81,7 @@ export type Refusal =
 
 /** What to ask the database for. `server_now` is a function there, not a column. */
 export const COLUMNS =
-  'id, code, white_id, black_id, status, result, end_reason, moves, fen, ply, draw_offered_by, ' +
+  'id, code, quick, white_id, black_id, status, result, end_reason, moves, fen, ply, draw_offered_by, ' +
   'initial_ms, increment_ms, white_ms, black_ms, turn_started_at, created_at, updated_at, server_now'
 
 /** Letters and digits that nobody mixes up: no 0 and O, no 1, I and L. */

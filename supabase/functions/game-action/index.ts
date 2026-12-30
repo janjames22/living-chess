@@ -38,6 +38,37 @@ export default {
         if (error) throw error
         return data as GameRow | null
       },
+      async ownQuick(id) {
+        const { data, error } = await games()
+          .select(COLUMNS)
+          .eq('quick', true)
+          .in('status', ['waiting', 'active'])
+          .or(`white_id.eq.${id},black_id.eq.${id}`)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (error) throw error
+        return data as GameRow | null
+      },
+      async waitingQuick(id, since, before) {
+        // One seat is empty, so a plain "not this player" would never be true for it
+        let query = games()
+          .select(COLUMNS)
+          .eq('quick', true)
+          .eq('status', 'waiting')
+          .gt('updated_at', since)
+          .or(`white_id.is.null,white_id.neq.${id}`)
+          .or(`black_id.is.null,black_id.neq.${id}`)
+        if (before) {
+          const { id, created_at } = before
+          query = query.or(
+            `created_at.lt."${created_at}",and(created_at.eq."${created_at}",id.lt.${id})`,
+          )
+        }
+        const { data, error } = await query.order('created_at').order('id').limit(1).maybeSingle()
+        if (error) throw error
+        return data as GameRow | null
+      },
       async closeRooms(id) {
         const { error } = await games()
           .update({ status: 'finished', end_reason: 'cancelled' })

@@ -560,7 +560,9 @@ button.primary {
   .dialog .hint {
     margin-top: 8px;
   }
+}
 
+@media (max-height: 620px) {
   /* A window too tall for the screen scrolls, with its buttons always in sight */
   .dialog-buttons {
     position: sticky;

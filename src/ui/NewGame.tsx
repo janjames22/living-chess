@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useStore } from 'zustand'
 import type { Game } from '../core/game'
-import { LEVELS, type Level, type Match, type Setup } from '../core/match'
+import { LEVELS, type Level, type Match, type Rival, type Setup } from '../core/match'
 import type { Online } from '../online/onlineGame'
 import { Choice } from './Choice'
 import { Dialog } from './Dialog'
@@ -20,15 +20,17 @@ interface Props {
   game: Game
   match: Match
   online: Online | null
+  /** Picked already, whatever was played last. */
+  first?: Rival
   onClose: () => void
 }
 
 /** Asks who you want to play. Nothing changes until you press Start. */
-export function NewGame({ game, match, online, onClose }: Props) {
+export function NewGame({ game, match, online, first, onClose }: Props) {
   const playing = useStore(game, ({ events, result }) => events.length > 0 && !result)
   const [setup, setSetup] = useState<Setup>(() => {
     const { rival, level, you } = match.getState()
-    return { rival, level, you }
+    return { rival: first ?? rival, level, you }
   })
   const change = (part: Partial<Setup>) => setSetup({ ...setup, ...part })
   const { name, text } = ABOUT_LEVEL[setup.level]

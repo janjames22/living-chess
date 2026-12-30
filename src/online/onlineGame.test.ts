@@ -561,3 +561,87 @@ describe('a rival who is away', () => {
     expect(away(ann)).toBe(false)
   })
 })
+
+describe('a quick match', () => {
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  async function startQuick() {
+    const world = createWorld()
+    const annsPhone = world.createPhone('ann')
+    const ann = annsPhone.open()
+    await ann.online.getState().findRival()
+    await wait(100)
+    const ben = world.createPhone('ben').open()
+    return { ...world, annsPhone, ann, ben }
+  }
+
+  it('waits as long as it takes, and starts on both phones', async () => {
+    const { ann, ben, games } = await startQuick()
+    await wait(120_000)
+    expect(ann.online.getState().row).toMatchObject({ status: 'waiting', quick: true })
+    expect(games).toHaveLength(1)
+    expect(ann.online.getState().rivalAway).toBe(false)
+    await ben.online.getState().findRival()
+    await settle()
+    const [a, b] = [ann, ben].map(({ online }) => online.getState())
+    expect([a.row!.status, b.row!.status]).toEqual(['active', 'active'])
+    expect(a.you).not.toBe(b.you)
+    await wait(6000)
+    expect([ann, ben].map(({ online }) => online.getState().rivalAway)).toEqual([false, false])
+  })
+
+  it('does not hold the place of a phone that shows another app', async () => {
+    const { ann, ben } = await startQuick()
+    ann.online.getState().setHere(false)
+    await wait(30_000)
+    await ben.online.getState().findRival()
+    expect(ben.online.getState().row!.status).toBe('waiting')
+    // Ann comes back, and Ben is moved to her game: she was first
+    ann.online.getState().setHere(true)
+    await wait(11_000)
+    expect(ben.online.getState().row).toMatchObject({ status: 'active', id: ann.online.getState().row!.id })
+    expect(ann.online.getState().row!.status).toBe('active')
+    expect(ann.online.getState().you).not.toBe(ben.online.getState().you)
+    const [white, black] = ann.online.getState().you === 'w' ? [ann, ben] : [ben, ann]
+    white.play('e2e4')
+    await settle()
+    expect(black.moves()).toEqual(['e2e4'])
+  })
+
+  it('stops when the player stops looking', async () => {
+    const { ann, ben } = await startQuick()
+    await ann.online.getState().cancel()
+    expect(ann.online.getState().row).toBeNull()
+    await ben.online.getState().findRival()
+    await wait(20_000)
+    expect(ben.online.getState().row!.status).toBe('waiting')
+    expect(ann.online.getState().row).toBeNull()
+  })
+
+  it('can be cancelled at the start, also when the rival never shows up', async () => {
+    const { ann, ben, annsPhone } = await startQuick()
+    await ben.online.getState().findRival()
+    annsPhone.net.down = true
+    ann.online.getState().leave()
+    await wait(6000)
+    expect(ben.online.getState().rivalAway).toBe(true)
+    await ben.online.getState().cancel()
+    expect(ben.game.getState().result).toEqual({ winner: null, reason: 'cancelled' })
+  })
+
+  it('hides the emotes of a muted rival, also after the app was closed', async () => {
+    const { ann, ben, annsPhone } = await startQuick()
+    await ben.online.getState().findRival()
+    await settle()
+    const rival = ben.online.getState().you
+    await ben.online.getState().say('hello')
+    expect(ann.online.getState().said[rival]).toBe('hello')
+    ann.online.getState().mute(true)
+    expect(ann.online.getState().said[rival]).toBeNull()
+    await wait(4000)
+    const again = annsPhone.open()
+    await ben.online.getState().say('wow')
+    expect(again.online.getState()).toMatchObject({ muted: true })
+    expect(again.online.getState().said[rival]).toBeNull()
+  })
+})

@@ -1,0 +1,330 @@
+import type { Color } from 'chess.js'
+import { createStore, type StoreApi } from 'zustand/vanilla'
+import type {
+  Action,
+  GameRow,
+  Refusal,
+} from '../../supabase/functions/game-action/protocol'
+import type { Game, Result } from '../core/game'
+import type { Match } from '../core/match'
+import { readMove, writeMove } from '../core/moveEvent'
+import type { Stage } from '../core/stage'
+import { Refused, type Server } from './server'
+
+const KEY = 'living-chess/online-game'
+const VERSION = 1
+
+// Live updates can be missed, so the app also looks for itself now and then
+const LOOK_MS = 15_000
+const RETRY_MS = 3_000
+
+/** Why something the player asked for did not happen. */
+export type Problem = Refusal | 'no-connection' | 'finish-first'
+
+export interface OnlineState {
+  /** The game as the server last told it, or nothing when you don't play online. */
+  row: GameRow | null
+  /** Your side in it. */
+  you: Color
+  /** The last try to reach the server worked. */
+  connected: boolean
+  /** Waiting for the server's answer to something the player asked for. */
+  busy: boolean
+  problem: Problem | null
+  /** Opens a room, and waits in it for a friend. */
+  create(color: Color): Promise<void>
+  join(code: string): Promise<void>
+  /** Closes the room before anybody came. */
+  cancel(): Promise<void>
+  resign(): Promise<void>
+  offerDraw(): Promise<void>
+  acceptDraw(): Promise<void>
+  /** Leaves the game without telling the server, and brings back the game this phone had before. */
+  leave(): void
+  /** Comes back to the online game that was going on when the app was closed. */
+  resume(): void
+  /** Looks at the server's game now, such as when the player returns to the app. */
+  refresh(): void
+  forgetProblem(): void
+}
+
+export type Online = StoreApi<OnlineState>
+
+interface Table {
+  game: Game
+  match: Match
+  stage: Stage
+  server: Server
+  /** Brings back the friend or bot game saved on this phone. */
+  reopen: () => void
+}
+
+/**
+ * Plays the online rival's side, and sends yours to the server.
+ *
+ * Your own move shows at once. The server decides: if it refuses the move, the
+ * board goes back to the server's game.
+ */
+export function createOnline(
+  { game, match, stage, server, reopen }: Table,
+  openStorage: () => Storage = () => window.localStorage,
+): Online {
+  let stopWatching: (() => void) | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let working = false
+  let again = false
+  let mustRead = false
+
+  const online = createStore<OnlineState>()((set, get) => {
+    /** Something the player asked for: one at a time, with a reason if it fails. */
+    async function ask(job: () => Promise<void>): Promise<void> {
+      if (get().busy) return
+      set({ busy: true, problem: null })
+      try {
+        await job()
+      } catch (error) {
+        const problem = error instanceof Refused ? error.reason : 'no-connection'
+        // The rival was quicker: the game started or ended meanwhile. The board will show it
+        if (problem !== 'not-active' && problem !== 'no-offer') set({ problem })
+        if (get().row) void work(true)
+      } finally {
+        set({ busy: false })
+      }
+    }
+
+    async function sit(action: Action): Promise<void> {
+      const me = await server.enter()
+      const row = await server.send(action)
+      sitDown(row, row.white_id === me ? 'w' : 'b')
+    }
+
+    async function tell(type: 'resign' | 'offer-draw' | 'accept-draw'): Promise<void> {
+      const { row } = get()
+      if (row) await ask(async () => take(await server.send({ type, id: row.id })))
+    }
+
+    return {
+      row: null,
+      you: 'w',
+      connected: true,
+      busy: false,
+      problem: null,
+
+      create: (color) => ask(() => sit({ type: 'create', color })),
+
+      async join(code) {
+        const { row } = get()
+        if (row?.code === code) return
+        if (row && row.status !== 'finished') return set({ problem: 'finish-first' })
+        await ask(() => sit({ type: 'join', code }))
+      },
+
+      async cancel() {
+        const { row } = get()
+        if (!row) return
+        await ask(async () => {
+          await server.send({ type: 'cancel', id: row.id })
+          get().leave()
+        })
+      },
+
+      resign: () => tell('resign'),
+      offerDraw: () => tell('offer-draw'),
+      acceptDraw: () => tell('accept-draw'),
+
+      leave() {
+        if (!get().row) return
+        stop()
+        set({ row: null, problem: null, connected: true })
+        save()
+        reopen()
+        stage.getState().end()
+      },
+
+      resume() {
+        const saved = readSaved(openStorage)
+        if (saved) sitDown(saved.row, saved.you)
+      },
+
+      refresh() {
+        if (get().row) void work(true)
+      },
+
+      forgetProblem: () => set({ problem: null }),
+    }
+  })
+
+  /** Puts a game on the board, and starts to follow it. */
+  function sitDown(row: GameRow, you: Color): void {
+    stop()
+    online.setState({ row, you, problem: null, connected: true })
+    match.getState().seat({ ...match.getState(), rival: 'online', you })
+    game.getState().load(row.moves)
+    save()
+    show()
+    if (row.status === 'finished') return
+
+    stopWatching = server.watch(row.id, () => void work(true))
+    void work(true)
+  }
+
+  function stop(): void {
+    clearTimeout(timer)
+    stopWatching?.()
+    stopWatching = undefined
+  }
+
+  /** Learns what the server says, unless it is older than what is known already. */
+  function take(row: GameRow): void {
+    const known = online.getState().row
+    if (known?.id !== row.id) return // you have left that game
+    if (row.ply < known.ply || Date.parse(row.updated_at) < Date.parse(known.updated_at)) return
+
+    online.setState({ row })
+    save()
+    show()
+    if (row.status === 'finished') stop()
+  }
+
+  /** Your move that the server has not seen yet. */
+  function unsent(): string | null {
+    const { row, you } = online.getState()
+    const { events } = game.getState()
+    if (row?.status !== 'active' || events.length !== row.moves.length + 1) return null
+    const last = events[events.length - 1]
+    return last.color === you && startsWith(events.map(writeMove), row.moves) ? writeMove(last) : null
+  }
+
+  /** Brings the board to the server's game. `late` means that the rival's move had to wait. */
+  function show(late = false): void {
+    const { row, you } = online.getState()
+    if (!row) return
+
+    if (!unsent()) {
+      const mine = game.getState().events.map(writeMove)
+      const behind = row.moves.length - mine.length
+      if (behind === 1 && startsWith(row.moves, mine)) {
+        // The rival has moved. Let your own scene end first
+        if (stage.getState().acting) return
+        play(row.moves[mine.length], late)
+      } else if (behind !== 0 || !startsWith(row.moves, mine)) {
+        game.getState().load(row.moves)
+      }
+    }
+
+    const taps = row.status === 'active' ? you : 'nobody'
+    if (game.getState().taps !== taps) game.getState().giveTaps(taps)
+    const result = resultOf(row)
+    if (result) game.getState().end(result)
+  }
+
+  function play(text: string, late: boolean): void {
+    const { from, to, promotion } = readMove(text)
+    const move = () => void game.getState().play(from, to, promotion)
+    if (late) stage.getState().hurry(move)
+    else move()
+  }
+
+  /**
+   * Reads the server's game if asked to, and sends your move if it is still
+   * unsent. Only one at a time: a call in between makes it go round once more.
+   */
+  async function work(read: boolean): Promise<void> {
+    mustRead ||= read
+    again = true
+    if (working) return
+
+    working = true
+    clearTimeout(timer)
+    const id = online.getState().row?.id
+    const here = () => id !== undefined && online.getState().row?.id === id
+    try {
+      while (again && here()) {
+        again = false
+        if (mustRead) {
+          mustRead = false
+          await look(id!)
+        }
+        if (here()) await sendMove(id!)
+      }
+      if (here()) online.setState({ connected: true })
+    } catch {
+      mustRead = true
+      if (here()) online.setState({ connected: false })
+    } finally {
+      working = false
+    }
+
+    if (!here()) {
+      // Another game may have started meanwhile
+      if (again && online.getState().row) void work(mustRead)
+      return
+    }
+    const { row, connected } = online.getState()
+    if (row?.status !== 'finished') {
+      timer = setTimeout(() => void work(true), connected ? LOOK_MS : RETRY_MS)
+    }
+  }
+
+  async function look(id: string): Promise<void> {
+    const row = await server.read(id)
+    if (row) take(row)
+  }
+
+  async function sendMove(id: string): Promise<void> {
+    const move = unsent()
+    if (!move) return
+
+    const { ply } = online.getState().row!
+    try {
+      take(await server.send({ type: 'move', id, ply, move }))
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error
+      // The server knows better. Perhaps it has the move already, and only its answer got lost
+      await look(id)
+      if (unsent()) game.getState().load(online.getState().row!.moves)
+    }
+  }
+
+  function save(): void {
+    const { row, you } = online.getState()
+    try {
+      if (row) openStorage().setItem(KEY, JSON.stringify({ version: VERSION, row, you }))
+      else openStorage().removeItem(KEY)
+    } catch {
+      // Storage is full or switched off. The game goes on, but closing the app loses it
+    }
+  }
+
+  game.subscribe((state, before) => {
+    if (state.events !== before.events && unsent()) void work(false)
+  })
+  stage.subscribe((state, before) => {
+    if (before.acting && !state.acting) show(true)
+  })
+
+  return online
+}
+
+function startsWith(moves: string[], start: string[]): boolean {
+  return start.every((move, i) => move === moves[i])
+}
+
+/** An ending that chess.js can't see on the board. */
+function resultOf(row: GameRow): Result | null {
+  if (row.end_reason === 'agreement') return { winner: null, reason: 'agreement' }
+  if (row.end_reason === 'resignation' && (row.result === 'w' || row.result === 'b')) {
+    return { winner: row.result, reason: 'resignation' }
+  }
+  return null
+}
+
+function readSaved(openStorage: () => Storage): { row: GameRow; you: Color } | null {
+  try {
+    const saved = JSON.parse(openStorage().getItem(KEY) ?? 'null')
+    if (saved?.version !== VERSION || !Array.isArray(saved.row?.moves)) return null
+    return { row: saved.row, you: saved.you === 'b' ? 'b' : 'w' }
+  } catch {
+    return null
+  }
+}

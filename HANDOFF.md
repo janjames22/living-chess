@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 29 December 2026:** milestones 1, 2 and 3 are built. Two people can play a whole game on one phone under the full rules, or one person against the bot at five levels. Six characters act out every move, with close-ups on captures, tap to skip, and the speeds Full, Quick and Off. The game is saved after every move. The built app now also saves itself on the phone during the first visit. After that it opens with no internet and can be installed like any other app. With the server switched off, it opened and finished a whole game at every level, and the animation never stopped. All of this was checked in a phone-sized browser on a computer. On a real phone, the owner has not yet played a whole game, which milestone 1 waits for, timed level 5, or installed the game.
-**Next:** milestone 4, in section 9: online with a friend. It needs a free Supabase project slot (section 7). First the owner decides whether the game may go on the web (section 11), because a phone can install it only from there. The owner also still has to play a whole game with two people in the [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) on a phone, and can try the bot there too.
+**Status, 30 December 2026:** milestones 1, 2 and 3 are built. Milestone 4, online with a friend, works on the real Supabase project `chess_live`: guest sign-in, a room code and link, live moves, giving up, draw offers, and coming back to the game after closing the app. Two browsers on one computer played a whole game through the real server, and it refused an illegal move, an out-of-turn move and a repeated move sent straight to it. **Not done yet:** a game between two phones on different networks, which milestone 4 waits for. On a real phone, the owner has also not yet played a whole game on one phone (milestone 1), timed level 5, or installed the game.
+**Next:** put the game on the web (GitHub: Settings, Pages, Source, GitHub Actions, then push to `main`). Then two phones on different networks play a game.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -29,6 +29,7 @@ All three use the full rules: castling, en passant, promotion with a choice of p
 | Armies | The same six characters in two colour sets | Proposed |
 | Screen | Portrait phone first, then desktop | Proposed |
 | Tools | React, Supabase and Capacitor, which the owner has already shipped to Google Play, plus Phaser 4 for the board | Proposed |
+| On the web | The game may be on the web, through GitHub Pages | Owner |
 | Sign-in | Play as a guest, no account needed | Proposed |
 | Chat | Six fixed emotes and no typing, so nobody has to moderate messages | Proposed |
 
@@ -153,17 +154,36 @@ The first plan measured point 3 before the rival's reply and had no point 4. Tha
 4. takes the time used off the player's clock, using server time only, then adds the increment
 5. saves the move, position and result in one update that succeeds only if `ply` has not changed
 
-**Live updates.** A database trigger calls `realtime.broadcast_changes` on the private channel `game:<id>`. Follow [Supabase's Realtime guide for AI tools](https://supabase.com/docs/guides/getting-started/ai-prompts/use-realtime). Treat each broadcast as a nudge that can be missed. Fetch the game row when connecting, reconnecting and returning to the app, then catch up from `moves`.
+It also handles cancelling a room that is still empty. The rules are in `supabase/functions/game-action/handle.ts`, which knows nothing about Supabase, so the unit tests and the browser tests run the same file. `protocol.ts` beside it is shared with the app. The clock columns exist but stay empty until milestone 6, and so do step 4 and claim timeout.
+
+**App.** `src/online/onlineGame.ts` plays the rival's side and sends yours, through the same `play()` as everyone else. Your move shows at once. If the server refuses it, the board jumps back to the server's game. `supabaseServer.ts` is the only file that knows Supabase, and it connects at the first online action, never before. The online game is saved apart from the friend or bot game, which comes back afterwards.
+
+**Draw offers.** An offer stands until the rival accepts it or moves. If both offer, it is a draw.
+
+**Live updates.** A database trigger calls `realtime.broadcast_changes` on the private channel `game:<id>`. Follow [Supabase's Realtime guide for AI tools](https://supabase.com/docs/guides/getting-started/ai-prompts/use-realtime). Treat each broadcast as a nudge that can be missed. Fetch the game row when connecting, reconnecting and returning to the app, then catch up from `moves`. The app also looks by itself every 15 seconds, or every 3 seconds while it has no connection.
 
 **Safety.**
 
 - Row Level Security lets players read only their own games. Nobody can insert, update or delete from the app.
 - Joining by code goes through the server function, so nobody can list the codes.
-- Room codes have 6 letters and digits, without look-alikes such as 0 and O. They expire after 24 hours if nobody joins.
-- Guests use Supabase anonymous sign-in and get a random name such as "Brave Rook 42".
+- Room codes have 6 letters and digits, without look-alikes such as 0 and O. They expire after 24 hours if nobody joins, and when their owner opens another room.
+- Guests use Supabase anonymous sign-in and get a random name such as "Brave Rook 42". It is worked out from the guest's id (`src/online/guestName.ts`), so it is not stored.
 - Turn on CAPTCHA for guest sign-in before the public launch.
 
 **Supabase plan.** The free plan allows two active projects and 200 live connections at once, which is about 100 games. It pauses a project after a week of low activity ([pricing](https://supabase.com/pricing), checked 29 December 2026). Check that a free project slot is open, and plan for a paid plan before the public launch.
+
+**The real project.** `chess_live`, id `qbaabsvxedqllkeyscfa`, in Ireland (eu-west-1). The file `.env` holds its address, its **publishable** key and its region. All three may be public. Secret keys and the database password may not.
+
+- `npx` fetches the Supabase tool, so it is not a dependency. The owner signs in once per computer, in the Terminal app: `npx supabase login`.
+- After a change, look first and then apply. `--remote` means the real project, not a copy on this computer:
+  ```bash
+  npx supabase db push --remote --dry-run    # then again without --dry-run
+  npx supabase config diff                   # then: npx supabase config push
+  npx supabase functions deploy game-action --use-api
+  ```
+- The function runs beside the database (`VITE_SUPABASE_REGION`). That cut a move from about 1.6 to 0.4 seconds. From the owner's computer, the other player sees a move after about 1 second. A project nearer to the players would be faster still, but a project can't move, so that means a new one.
+
+**On the web.** Once, the owner opens Settings, Pages on GitHub and chooses GitHub Actions as the source. After that, every push to `main` puts the game on https://janjames22.github.io/living-chess/ (`.github/workflows/pages.yml`).
 
 ## 8. Art
 
@@ -275,8 +295,8 @@ Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip
 
 ### Milestone 4: Online with a friend
 
-- [ ] Guest sign-in, room code and link, live moves, resign and draw offers
-- [ ] Reopening the app returns to the game
+- [x] Guest sign-in, room code and link, live moves, resign and draw offers
+- [x] Reopening the app returns to the game
 
 **Done when** two phones on different networks finish a game. The server refuses an illegal move, an out-of-turn move and a repeated move sent straight to it.
 
@@ -350,13 +370,16 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
 | A cloud session's files are lost when its computer is recycled | Push to GitHub before stopping |
 | A phone can't reach a dev server that runs in a cloud session | Update the owner's [private board preview](https://claude.ai/artifact/F9wnccfcuoYBJ1Kr68w3AH) (artifact `729fa79d-9d82-41de-bc32-1ecec27171a2`). Every file in it must be read before it goes up, and the full 1.8 MB build is too big to read. So build only the project's own code, unminified, with Phaser, chess.js, js-chess-engine and React left out, and let the import map in the page's `index.html` load those from jsDelivr. The bot's worker can't use that map, and may load files from other sites only from inside its code. So it is a file of its own, which fetches chess.js and then the engine's 20 files in order. React's package has no files that a browser can load as they are, so Preact 11.3.0 stands in for it, and the preview shows the real `App`. To rebuild it, copy `index.html`, the last lines of the JavaScript file, which start the game, and the loading parts of the worker file from the artifact. The preview needs internet; the real app does not |
+| If Playwright's browser download hangs, an installed Chrome works too | `PW_CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm run e2e` |
+| The server function runs in Deno, which needs `.ts` at the end of imports and gets chess.js from its own `deno.json` | Keep the chess.js version there the same as in `package.json`. Type-checking the app does not cover `index.ts` |
+| An iPhone opens a room link in Safari, not in the installed app | The friend can type the code in the app instead |
+| The Supabase library's `region` option sends a header that the function does not allow from a browser, so every request fails there, but not in Node | `supabaseServer.ts` puts the region in the address instead. Try changes to online play in a real browser against the real server too |
 
 ## 11. Questions for the owner
 
 | Question | Needed before | If there is no answer |
 |---|---|---|
 | Is the fantasy cartoon cast right, or another theme? | The first picture in milestone 5 | Use section 3 |
-| May the game go on the web? Anyone with the address could then open it. GitHub Pages is free for this repository, and the built app also works in a sub-folder such as `/living-chess/` | Installing it on a phone, and the end of milestone 4 | Keep using the private preview |
 | How much can the art cost? | Milestone 5 | Stop after Pip and ask |
 | Should strangers be able to play each other? | Milestone 6 | Yes, through quick match |
 | What is the game's final name? | Milestone 7 | Keep the working title |
@@ -382,6 +405,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 30 Dec 2026 | Milestone 4, the code. The table and its rights, the server function, guest sign-in, rooms, live moves, giving up, draw offers and coming back to a game. A lost connection, a lost answer and a refused move all end with both phones on the server's game. The rights were tried in a throwaway Postgres: players read only their own games and can't write. The owner said yes to the web, so a workflow for GitHub Pages is ready. Then set up the real project, played a whole game through it with two browsers, and tried to cheat: every attempt was refused | The owner turns on GitHub Pages. Then a game between two phones on different networks |
 | 29 Dec 2026 | Milestone 3, last item. The built app saves every file on the phone during the first visit, opens from that copy, and can be installed. Its icon is Bram, drawn from the game's own art. A new version waits until the app is opened again. The bot's spare code, used when its worker fails, is now part of the app, because an update could delete that file during a game. Three browser tests build the app, really stop its server, and bring in a new version during a game. Also done, outside the test files: installed the game in a full browser and started it from its icon with the server off, also in a sub-folder, and finished a whole game at every level at Full speed with no network, where no frame took longer than 17 ms | The owner decides whether the game may go on the web. Then milestone 4: Online with a friend |
 | 29 Dec 2026 | Milestone 3, first item: the bot, at five levels, as section 6 now describes. `src/core/match.ts` knows who sits where: taps only move your own side, the board stays on your side, Flip shows only between friends, and Undo goes back to your last turn. New game became a window with the rival, the level and your colour, and the result window has Play again. Saved games from before still open. Tests: legal moves at every level, the won endings, stale answers, undo, saving, and four browser tests, one of them with the network off. Also played, outside the test files: a whole game at every level in the built app with no network, and level 5 thinking while the animation runs, with no pause over 50 ms | Milestone 3, second item: installs and opens with no internet |
 | 29 Dec 2026 | Milestone 2, last item. `src/core/stage.ts` knows the speed and whether a scene is still playing, and the board, the turning and the result window all follow it. The camera (`src/board/BoardCamera.ts`) moves in to 1.6× just before a blow and out again while the winner steps in, so captures stay under 1.8 seconds. A tap skips to the end and still counts as a tap. Settings holds Full, Quick and Off, saved on the phone. The double speed for a queue of online moves waits for milestone 4, and leaving out the zoom when a clock is low waits for milestone 6. Unit tests cover the stage, the speeds and the zoom, and browser tests skip a scene at four moments, tap inside a close-up and change the speed | Milestone 3, first item: the bot |

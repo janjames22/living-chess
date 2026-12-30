@@ -1,0 +1,304 @@
+import type { Color, Square } from 'chess.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { handle, Refused as ServerRefused } from '../../supabase/functions/game-action/handle'
+import type { GameRow } from '../../supabase/functions/game-action/protocol'
+import { createBoardSide } from '../core/boardSide'
+import { createGame } from '../core/game'
+import { createMatch } from '../core/match'
+import { keepGame } from '../core/savedGame'
+import { createStage, type Speed } from '../core/stage'
+import { createMemoryStore } from './memoryStore'
+import { createOnline } from './onlineGame'
+import { Refused, type Server } from './server'
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+const SCENE_MS = 600
+
+/** Lets everything that waits for the server finish, without time passing. */
+const settle = () => vi.advanceTimersByTimeAsync(0)
+
+/** The real rules of the server, with games in memory. */
+function createWorld() {
+  const listeners = new Set<{ id: string; nudge: () => void }>()
+  const { store, games } = createMemoryStore((row: GameRow) => {
+    for (const { id, nudge } of listeners) if (id === row.id) nudge()
+  })
+
+  /** One phone. Its storage outlives the app. */
+  function createPhone(player: string) {
+    const files = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => files.get(key) ?? null,
+      setItem: (key: string, value: string) => void files.set(key, value),
+      removeItem: (key: string) => void files.delete(key),
+    } as unknown as Storage
+    /** `deaf`: live updates don't arrive. `mute`: the server hears you, but its answer gets lost. */
+    const net = { down: false, deaf: false, mute: false }
+    const sent: string[] = []
+
+    const server: Server = {
+      async enter() {
+        if (net.down) throw new Error('offline')
+        return player
+      },
+      async send(action) {
+        if (net.down) throw new Error('offline')
+        sent.push(action.type)
+        try {
+          const row = await handle(store, player, action)
+          if (net.mute) throw new Error('lost')
+          return row
+        } catch (error) {
+          throw error instanceof ServerRefused ? new Refused(error.reason) : error
+        }
+      },
+      async read(id) {
+        if (net.down) throw new Error('offline')
+        return store.byId(id)
+      },
+      watch(id, nudge) {
+        const listener = { id, nudge: () => void (net.down || net.deaf || nudge()) }
+        listeners.add(listener)
+        return () => void listeners.delete(listener)
+      },
+    }
+
+    function open() {
+      const game = createGame()
+      const speeds: Speed[] = []
+      const stage = createStage(game, (_event, speed) => {
+        speeds.push(speed)
+        return SCENE_MS
+      })
+      const match = createMatch(game)
+      const side = createBoardSide(game, stage, match)
+      const reopen = keepGame(game, side, match, () => storage)
+      const online = createOnline({ game, match, stage, server, reopen }, () => storage)
+      online.getState().resume()
+      stage.getState().end()
+      const play = (move: string) => {
+        game.getState().tap(move.slice(0, 2) as Square)
+        game.getState().tap(move.slice(2, 4) as Square)
+      }
+      const moves = () => game.getState().events.map(({ from, to }) => from + to)
+      const skip = () => stage.getState().end()
+      return { game, stage, match, side, online, play, moves, skip, speeds }
+    }
+    return { open, net, sent, storage }
+  }
+  return { createPhone, games, listeners }
+}
+
+/** Ann has White, Ben has Black. */
+async function startGame(color: Color = 'w') {
+  const world = createWorld()
+  const annsPhone = world.createPhone('ann')
+  const bensPhone = world.createPhone('ben')
+  const ann = annsPhone.open()
+  const ben = bensPhone.open()
+  await ann.online.getState().create(color)
+  await ben.online.getState().join(ann.online.getState().row!.code)
+  await settle()
+  return { ...world, annsPhone, bensPhone, ann, ben }
+}
+
+describe('an online game', () => {
+  it('waits for the friend, then lets each one move only their own side', async () => {
+    const { createPhone } = createWorld()
+    const ann = createPhone('ann').open()
+    await ann.online.getState().create('w')
+    ann.play('e2e4')
+    expect(ann.moves()).toEqual([])
+
+    const ben = createPhone('ben').open()
+    await ben.online.getState().join(ann.online.getState().row!.code)
+    await settle()
+    expect(ben.side.getState().bottom).toBe('b')
+    ben.play('e2e4')
+    expect(ben.moves()).toEqual([])
+
+    ann.play('e2e4')
+    expect(ann.moves()).toEqual(['e2e4']) // at once, before the server answers
+    await settle()
+    expect(ben.moves()).toEqual(['e2e4'])
+    ben.skip()
+    ben.play('e7e5')
+    await settle()
+    ann.skip()
+    expect(ann.moves()).toEqual(['e2e4', 'e7e5'])
+  })
+
+  it("shows the rival's move after your own scene, in half the time", async () => {
+    const { ann, ben } = await startGame()
+    ann.play('e2e4')
+    await settle()
+    ben.skip()
+    ben.play('e7e5')
+    await settle()
+    expect(ann.moves()).toEqual(['e2e4'])
+    await vi.advanceTimersByTimeAsync(SCENE_MS)
+    expect(ann.moves()).toEqual(['e2e4', 'e7e5'])
+    expect(ann.speeds).toEqual(['full', 'quick'])
+    expect(ann.stage.getState().speed).toBe('full')
+  })
+
+  it('ends the same way on both phones', async () => {
+    const mate = await startGame()
+    for (const [who, move] of [['ann', 'f2f3'], ['ben', 'e7e5'], ['ann', 'g2g4'], ['ben', 'd8h4']] as const) {
+      mate[who].play(move)
+      await settle()
+      mate.ann.skip()
+      mate.ben.skip()
+    }
+    const lost = { winner: 'b', reason: 'checkmate' }
+    expect([mate.ann, mate.ben].map(({ game }) => game.getState().result)).toEqual([lost, lost])
+    expect(mate.games[0].result).toBe('b')
+
+    const gaveUp = await startGame()
+    await gaveUp.ann.online.getState().resign()
+    await settle()
+    const resigned = { winner: 'b', reason: 'resignation' }
+    expect([gaveUp.ann, gaveUp.ben].map(({ game }) => game.getState().result)).toEqual([resigned, resigned])
+    expect(gaveUp.listeners.size).toBe(0) // nobody listens any more
+
+    const draw = await startGame()
+    await draw.ann.online.getState().offerDraw()
+    await settle()
+    expect(draw.ben.online.getState().row!.draw_offered_by).toBe('w')
+    await draw.ben.online.getState().acceptDraw()
+    await settle()
+    expect(draw.ann.game.getState().result).toEqual({ winner: null, reason: 'agreement' })
+  })
+})
+
+describe('a bad connection', () => {
+  it('sends your move once it is back', async () => {
+    const { ann, ben, annsPhone } = await startGame()
+    annsPhone.net.down = true
+    ann.play('e2e4')
+    await settle()
+    expect(ann.online.getState().connected).toBe(false)
+    expect(ann.moves()).toEqual(['e2e4'])
+
+    annsPhone.net.down = false
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(ann.online.getState().connected).toBe(true)
+    expect(ben.moves()).toEqual(['e2e4'])
+  })
+
+  it('does not play a move twice when only the answer got lost', async () => {
+    const { ann, annsPhone, games } = await startGame()
+    annsPhone.net.mute = true
+    annsPhone.net.deaf = true
+    ann.play('e2e4')
+    await settle()
+    expect(ann.online.getState().connected).toBe(false)
+    annsPhone.net.mute = false
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(games[0].moves).toEqual(['e2e4'])
+    expect(ann.moves()).toEqual(['e2e4'])
+    expect(ann.online.getState().connected).toBe(true)
+    expect(annsPhone.sent.filter((type) => type === 'move')).toHaveLength(1)
+  })
+
+  it('catches up when live updates are missed', async () => {
+    const { ann, ben, bensPhone } = await startGame()
+    bensPhone.net.deaf = true
+    ann.play('e2e4')
+    await settle()
+    expect(ben.moves()).toEqual([])
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(ben.moves()).toEqual(['e2e4'])
+  })
+
+  it("goes back to the server's game when it refuses a move", async () => {
+    const { ann, games } = await startGame()
+    // Ann's other open tab has moved already
+    Object.assign(games[0], { moves: ['d2d4'], ply: 1, updated_at: new Date(Date.now() + 1).toISOString() })
+    ann.play('e2e4')
+    await settle()
+    expect(ann.moves()).toEqual(['d2d4'])
+    ann.play('d7d5')
+    expect(ann.moves()).toEqual(['d2d4'])
+  })
+
+  it('says so when a room cannot be reached, and when there is none', async () => {
+    const { createPhone } = createWorld()
+    const phone = createPhone('ann')
+    const { online } = phone.open()
+    await online.getState().join('ABCDEF')
+    expect(online.getState()).toMatchObject({ problem: 'not-found', row: null, busy: false })
+    phone.net.down = true
+    await online.getState().create('w')
+    expect(online.getState()).toMatchObject({ problem: 'no-connection', row: null })
+  })
+})
+
+describe('closing the app', () => {
+  it('returns to the online game, with the moves made meanwhile', async () => {
+    const { ann, ben, annsPhone } = await startGame()
+    ann.play('e2e4')
+    await settle()
+    annsPhone.net.deaf = true // that app is closed
+    ben.skip()
+    ben.play('e7e5')
+    await settle()
+
+    annsPhone.net.deaf = false
+    const again = annsPhone.open()
+    expect(again.moves()).toEqual(['e2e4']) // at once, from the phone
+    expect(again.match.getState().rival).toBe('online')
+    await settle()
+    expect(again.moves()).toEqual(['e2e4', 'e7e5'])
+    again.skip()
+    again.play('g1f3')
+    await settle()
+    ben.skip()
+    expect(ben.moves()).toHaveLength(3)
+  })
+
+  it('keeps the friend or bot game that was going on before', async () => {
+    const { createPhone } = createWorld()
+    const phone = createPhone('ann')
+    const first = phone.open()
+    first.match.getState().start({ rival: 'bot', level: 4, you: 'b' })
+    first.game.getState().play('e2', 'e4')
+    await first.online.getState().create('w')
+    expect(first.moves()).toEqual([])
+
+    const second = phone.open()
+    expect(second.online.getState().row?.status).toBe('waiting')
+    await settle()
+    await second.online.getState().cancel()
+    expect(second.online.getState()).toMatchObject({ row: null, problem: null })
+
+    for (const app of [second, phone.open()]) {
+      expect(app.moves()).toEqual(['e2e4'])
+      expect(app.match.getState()).toMatchObject({ rival: 'bot', level: 4, you: 'b' })
+      expect(app.online.getState().row).toBeNull()
+    }
+  })
+
+  it('asks nothing of the server in a friend game', async () => {
+    const { createPhone } = createWorld()
+    const phone = createPhone('ann')
+    phone.net.down = true
+    const app = phone.open()
+    app.play('e2e4')
+    app.online.getState().refresh()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(app.online.getState().connected).toBe(true)
+  })
+
+  it('does not take a link to another room during a game', async () => {
+    const { ann } = await startGame()
+    const { code } = ann.online.getState().row!
+    await ann.online.getState().join('ABCDEF')
+    expect(ann.online.getState().problem).toBe('finish-first')
+    ann.online.getState().forgetProblem()
+    await ann.online.getState().join(code)
+    expect(ann.online.getState().problem).toBeNull()
+  })
+})

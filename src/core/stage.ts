@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Game } from './game'
-import type { MoveEvent } from './moveEvent'
+import { stepBetween, type MoveEvent } from './moveEvent'
 
 /** Full scenes, scenes in half the time without the close-up, or pieces that only slide. */
 export type Speed = 'full' | 'quick' | 'off'
@@ -14,12 +14,14 @@ export interface StageState {
   choice: Speed
   /** The phone is set to reduce motion. */
   calm: boolean
-  /** What the board does: the player's choice, unless the phone asks for calm. */
+  /** What the board does: the player's choice, unless the phone asks for calm or the board is behind. */
   speed: Speed
   /** The board is still acting out the last move. The game itself never waits for this. */
   acting: boolean
   choose(choice: Speed): void
   setCalm(calm: boolean): void
+  /** Makes a move whose scene takes half the time, because the board is behind. */
+  hurry(play: () => void): void
   /** The scene is over, or the player skipped it. */
   end(): void
 }
@@ -40,6 +42,12 @@ export function createStage(game: Game, sceneMs: SceneMs): Stage {
     acting: false,
     choose: (choice) => set({ choice, speed: get().calm ? 'off' : choice }),
     setCalm: (calm) => set({ calm, speed: calm ? 'off' : get().choice }),
+    hurry(play) {
+      const { speed } = get()
+      if (speed === 'full') set({ speed: 'quick' })
+      play() // the board and the timer below ask for the speed right now
+      set({ speed })
+    },
     end() {
       clearTimeout(timer)
       if (get().acting) set({ acting: false })
@@ -50,11 +58,11 @@ export function createStage(game: Game, sceneMs: SceneMs): Stage {
     if (events === before) return
 
     const { speed, end } = stage.getState()
-    const added = events.length - before.length
     // The same rule as the board: it acts out one step, and jumps to anything else
-    if (added !== 1 && added !== -1) return end()
+    const step = stepBetween(before, events)
+    if (step === 0) return end()
 
-    const back = added === -1
+    const back = step === -1
     const event = back ? before[before.length - 1] : events[events.length - 1]
     clearTimeout(timer)
     timer = setTimeout(end, sceneMs(event, speed, back))

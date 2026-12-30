@@ -1,8 +1,11 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useStore } from 'zustand'
 import type { Game } from '../core/game'
 import { LEVELS, type Level, type Match, type Setup } from '../core/match'
+import type { Online } from '../online/onlineGame'
+import { Choice } from './Choice'
 import { Dialog } from './Dialog'
+import { OnlineDoor } from './OnlineDoor'
 import { COLOR_NAMES } from './pieceNames'
 
 const ABOUT_LEVEL: Record<Level, { name: string; text: string }> = {
@@ -16,11 +19,12 @@ const ABOUT_LEVEL: Record<Level, { name: string; text: string }> = {
 interface Props {
   game: Game
   match: Match
+  online: Online | null
   onClose: () => void
 }
 
 /** Asks who you want to play. Nothing changes until you press Start. */
-export function NewGame({ game, match, onClose }: Props) {
+export function NewGame({ game, match, online, onClose }: Props) {
   const playing = useStore(game, ({ events, result }) => events.length > 0 && !result)
   const [setup, setSetup] = useState<Setup>(() => {
     const { rival, level, you } = match.getState()
@@ -31,13 +35,14 @@ export function NewGame({ game, match, onClose }: Props) {
 
   return (
     <Dialog title="New game" onClose={onClose}>
-      {playing && <p>The game you are playing will be lost.</p>}
+      {playing && setup.rival !== 'online' && <p>The game you are playing will be lost.</p>}
 
       <Choice
         legend="Play against"
         options={[
-          { value: 'friend', label: 'A friend' },
-          { value: 'bot', label: 'The bot' },
+          { value: 'friend' as const, label: 'A friend' },
+          ...(online ? [{ value: 'online' as const, label: 'Online' }] : []),
+          { value: 'bot' as const, label: 'The bot' },
         ]}
         value={setup.rival}
         onChange={(rival) => change({ rival })}
@@ -65,57 +70,27 @@ export function NewGame({ game, match, onClose }: Props) {
           />
         </>
       ) : (
-        <p className="hint">You take turns on this phone.</p>
+        setup.rival === 'friend' && <p className="hint">You take turns on this phone.</p>
       )}
-
-      <div className="dialog-buttons">
-        <button type="button" onClick={onClose}>
-          {playing ? 'Keep playing' : 'Cancel'}
-        </button>
-        <button
-          type="button"
-          className="primary"
-          onClick={() => {
-            match.getState().start(setup)
-            onClose()
-          }}
-        >
-          Start
-        </button>
-      </div>
+      {setup.rival === 'online' && online ? (
+        <OnlineDoor online={online} onClose={onClose} />
+      ) : (
+        <div className="dialog-buttons">
+          <button type="button" onClick={onClose}>
+            {playing ? 'Keep playing' : 'Cancel'}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              match.getState().start(setup)
+              onClose()
+            }}
+          >
+            Start
+          </button>
+        </div>
+      )}
     </Dialog>
-  )
-}
-
-interface ChoiceProps<T> {
-  legend: string
-  /** `name` is what a screen reader says, if the label is not enough. */
-  options: { value: T; label: ReactNode; name?: string }[]
-  value: T
-  onChange: (value: T) => void
-}
-
-/** A row of buttons of which one is on. */
-function Choice<T extends string | number>({ legend, options, value, onChange }: ChoiceProps<T>) {
-  const group = useId()
-
-  return (
-    <fieldset className="choices">
-      <legend>{legend}</legend>
-      <div className="segments">
-        {options.map((option) => (
-          <label key={option.value} className="segment">
-            <input
-              type="radio"
-              name={group}
-              aria-label={option.name}
-              checked={value === option.value}
-              onChange={() => onChange(option.value)}
-            />
-            {option.label}
-          </label>
-        ))}
-      </div>
-    </fieldset>
   )
 }

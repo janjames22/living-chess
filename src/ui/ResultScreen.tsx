@@ -11,14 +11,16 @@ const PAUSE_MS = 700 // time to look at the board once the last move has ended
 
 interface Props {
   game: Game
+  onNewGame: () => void
   stage: Stage
   match: Match
 }
 
 /** Shows how the game ended, once the last move has landed. */
-export function ResultScreen({ game, stage, match }: Props) {
+export function ResultScreen({ game, stage, match, onNewGame }: Props) {
   const { result, turn, restart } = useStore(game)
   const you = useStore(match, yourSide)
+  const playsOnline = useStore(match, ({ rival }) => rival === 'online')
   const acting = useStore(stage, (state) => state.acting)
   const [opened, setOpened] = useState<Result | null>(null)
 
@@ -32,7 +34,7 @@ export function ResultScreen({ game, stage, match }: Props) {
   // Also closes at once when a new game starts or the last move is taken back
   if (!result || opened !== result) return null
 
-  const { title, reason } = resultText(result, turn, you)
+  const { title, reason } = resultText(result, turn, you, playsOnline ? 'Rival' : 'Bot')
   return (
     <Dialog
       title={
@@ -49,8 +51,8 @@ export function ResultScreen({ game, stage, match }: Props) {
         <button type="button" onClick={() => setOpened(null)}>
           See the board
         </button>
-        <button type="button" className="primary" onClick={restart}>
-          Play again
+        <button type="button" className="primary" onClick={playsOnline ? onNewGame : restart}>
+          {playsOnline ? 'New game' : 'Play again'}
         </button>
       </div>
     </Dialog>

@@ -22,6 +22,17 @@ describe('statusText', () => {
     expect(resultText(mate, 'b', 'b').title).toBe('Bot wins!')
   })
 
+  it('speaks to you when you play online', () => {
+    const playing = { inCheck: false, result: null }
+    expect(statusText({ ...playing, turn: 'b' }, 'w', 'Rival')).toBe("Rival's turn")
+    expect(statusText({ turn: 'b', inCheck: true, result: null }, 'w', 'Rival')).toBe("Check! Rival's turn")
+    const gaveUp: Result = { winner: 'w', reason: 'resignation' }
+    expect(statusText({ ...playing, turn: 'w', result: gaveUp }, 'w', 'Rival')).toBe('Rival gave up. You win')
+    expect(statusText({ ...playing, turn: 'w', result: gaveUp }, 'b', 'Rival')).toBe('You gave up')
+    expect(resultText(gaveUp, 'w', 'b', 'Rival').title).toBe('Rival wins!')
+    expect(resultText({ winner: null, reason: 'agreement' }, 'w', 'b', 'Rival').title).toBe("It's a draw")
+  })
+
   it.each<[Result, string]>([
     [{ winner: 'w', reason: 'checkmate' }, 'Checkmate! White wins'],
     [{ winner: 'b', reason: 'checkmate' }, 'Checkmate! Black wins'],

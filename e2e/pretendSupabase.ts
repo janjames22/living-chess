@@ -1,0 +1,105 @@
+import type { BrowserContext, Route, WebSocketRoute } from '@playwright/test'
+import { handle, Refused } from '../supabase/functions/game-action/handle'
+import type { GameRow } from '../supabase/functions/game-action/protocol'
+import { createMemoryStore } from '../src/online/memoryStore'
+
+export const SUPABASE_URL = 'https://pretend.supabase.test'
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+// The only headers of this kind that the real function allows. A browser blocks a request with
+// any other, but not when Playwright answers it, so `answer` checks
+const ALLOWED = ['x-client-info', 'x-retry-count']
+
+/**
+ * Answers the app's requests as Supabase would, with the real rules of the
+ * server function and the games in memory. Database rights are not part of it.
+ */
+export function createPretendSupabase() {
+  const sockets = new Set<{ socket: WebSocketRoute; topics: Set<string> }>()
+  const { store, games } = createMemoryStore((row: GameRow) => {
+    const topic = `realtime:game:${row.id}`
+    for (const { socket, topics } of sockets) {
+      if (!topics.has(topic)) continue
+      const payload = { type: 'broadcast', event: 'UPDATE', payload: {} }
+      socket.send(JSON.stringify([null, null, topic, 'broadcast', payload]))
+    }
+  })
+
+  /** Connects one phone. `down` cuts it off. */
+  async function connect(phone: BrowserContext) {
+    const net = { down: false }
+    const player = crypto.randomUUID()
+    const mine = new Set<WebSocketRoute>()
+
+    await phone.route(`${SUPABASE_URL}/**`, async (route) => {
+      if (net.down) return route.abort('internetdisconnected')
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+      await answer(route, player)
+    })
+    await phone.routeWebSocket(/pretend\.supabase\.test/, (socket) => {
+      if (net.down) return void socket.close()
+      const entry = { socket, topics: new Set<string>() }
+      sockets.add(entry)
+      mine.add(socket)
+      socket.onClose(() => void sockets.delete(entry))
+      socket.onMessage((text) => {
+        const [joinRef, ref, topic, event] = JSON.parse(String(text)) as string[]
+        if (event === 'phx_join') entry.topics.add(topic)
+        if (event === 'phx_leave') entry.topics.delete(topic)
+        const reply = { status: 'ok', response: { postgres_changes: [] } }
+        socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', reply]))
+      })
+    })
+    return {
+      player,
+      async cut() {
+        net.down = true
+        for (const socket of mine) await socket.close()
+        mine.clear()
+      },
+      restore() {
+        net.down = false
+      },
+    }
+  }
+
+  async function answer(route: Route, player: string): Promise<void> {
+    const request = route.request()
+    const { pathname, searchParams } = new URL(request.url())
+    const json = (body: unknown, status = 200) => route.fulfill({ status, headers: CORS, json: body })
+
+    if (pathname === '/auth/v1/signup') return json(sessionOf(player))
+    if (pathname === '/rest/v1/games') {
+      const row = await store.byId(searchParams.get('id')!.replace('eq.', ''))
+      return json(row ? [row] : [])
+    }
+    if (pathname === '/functions/v1/game-action') {
+      const extra = Object.keys(request.headers()).filter((name) => /^x-/.test(name))
+      if (extra.some((name) => !ALLOWED.includes(name))) return route.abort('blockedbyclient')
+      try {
+        return await json(await handle(store, player, request.postDataJSON()))
+      } catch (error) {
+        if (error instanceof Refused) return json({ error: error.reason }, 409)
+        throw error
+      }
+    }
+    return json({ message: `nothing at ${pathname}` }, 404)
+  }
+
+  return { connect, games }
+}
+
+/** What Supabase gives a new guest. The app never checks the signature. */
+function sessionOf(player: string) {
+  const expires_at = Math.floor(Date.now() / 1000) + 3600
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const claims = { sub: player, role: 'authenticated', exp: expires_at }
+  return {
+    access_token: `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}.c2lnbmF0dXJl`,
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at,
+    refresh_token: 'refresh',
+    user: { id: player, aud: 'authenticated', role: 'authenticated', is_anonymous: true },
+  }
+}

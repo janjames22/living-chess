@@ -1,6 +1,7 @@
 import type { PieceSymbol, Square } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { createGame, type Game } from './game'
+import { stepBetween } from './moveEvent'
 
 // Plays moves written like "e2e4", or "a7a8n" to turn the pawn into a knight
 function play(game: Game, moves: string): void {
@@ -440,6 +441,37 @@ describe('a new game', () => {
     game.getState().restart()
     play(game, backAndForth) // only the second time in this game
 
+    expect(game.getState().result).toBeNull()
+  })
+})
+
+describe('a loaded game', () => {
+  it('has all its moves, and stops at one that chess.js refuses', () => {
+    const game = createGame()
+    game.getState().load(['e2e4', 'e7e5', 'e4e5', 'a7a6'])
+    expect(game.getState().events.map(({ san }) => san)).toEqual(['e4', 'e5'])
+    expect(game.getState()).toMatchObject({ turn: 'w', result: null })
+  })
+
+  it('is a jump for the board, also when it is one move longer', () => {
+    const game = createGame()
+    game.getState().play('e2', 'e4')
+    const before = game.getState().events
+    game.getState().play('e7', 'e5')
+    const after = game.getState().events
+    expect([stepBetween(before, after), stepBetween(after, before)]).toEqual([1, -1])
+
+    game.getState().load(['d2d4', 'd7d5'])
+    expect(stepBetween(before, game.getState().events)).toBe(0)
+  })
+
+  it('can end without a move, once', () => {
+    const game = createGame()
+    game.getState().end({ winner: 'b', reason: 'resignation' })
+    game.getState().end({ winner: null, reason: 'agreement' })
+    expect(game.getState().result).toEqual({ winner: 'b', reason: 'resignation' })
+    expect(game.getState().play('e2', 'e4')).toBe(false)
+    game.getState().restart()
     expect(game.getState().result).toBeNull()
   })
 })

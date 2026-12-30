@@ -2,6 +2,7 @@ import type { Square } from 'chess.js'
 import Phaser from 'phaser'
 import type { BoardSide } from '../core/boardSide'
 import type { Game } from '../core/game'
+import { stepBetween } from '../core/moveEvent'
 import type { Stage } from '../core/stage'
 import { BoardPieces } from './BoardPieces'
 import {
@@ -85,10 +86,10 @@ export class BoardScene extends Phaser.Scene {
       if (state.selected !== before.selected) this.showHand()
       if (state.events === before.events) return
 
-      const added = state.events.length - before.events.length
-      if (added === 1) {
+      const step = stepBetween(before.events, state.events)
+      if (step === 1) {
         this.pieces.act(state.events[state.events.length - 1], state)
-      } else if (added === -1) {
+      } else if (step === -1) {
         this.pieces.takeBack(before.events[before.events.length - 1], state)
       } else {
         this.pieces.show(state)

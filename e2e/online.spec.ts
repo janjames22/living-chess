@@ -1,0 +1,177 @@
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { Chess } from 'chess.js'
+import { build, preview, type PreviewServer } from 'vite'
+import { expectBoard, photograph, play, tap } from './phone'
+import { createPretendSupabase, SUPABASE_URL } from './pretendSupabase'
+
+// The built app, because it has the address of a server only when it is built with one
+test.describe.configure({ mode: 'default' })
+test.use({ deviceScaleFactor: 1 }) // fewer pixels to draw
+
+const port = 4280 + Number(process.env.TEST_PARALLEL_INDEX)
+const address = `http://localhost:${port}/`
+
+let server: PreviewServer
+let problems: string[]
+
+test.beforeAll(async () => {
+  const outDir = test.info().outputPath('online')
+  process.env.VITE_SUPABASE_URL = SUPABASE_URL
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_pretend'
+  process.env.VITE_SUPABASE_REGION = 'eu-west-1'
+  await build({ logLevel: 'error', build: { outDir } })
+  delete process.env.VITE_SUPABASE_URL
+  delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  delete process.env.VITE_SUPABASE_REGION
+  server = await preview({ logLevel: 'error', build: { outDir }, preview: { port, strictPort: true } })
+})
+test.afterAll(() => server.close())
+
+test.beforeEach(() => {
+  problems = []
+})
+test.afterEach(() => {
+  expect(problems).toEqual([])
+})
+
+async function open(page: Page, url = address): Promise<void> {
+  await page.goto(url)
+  await expect(page.getByTestId('board')).toHaveAttribute('data-ready', 'true')
+}
+
+/** Another phone, with its own storage. Service workers would hide requests from the test. */
+async function createPhone(browser: Browser, supabase: ReturnType<typeof createPretendSupabase>) {
+  const { viewport, deviceScaleFactor, isMobile, hasTouch } = test.info().project.use
+  const phone = await browser.newContext({
+    ...{ viewport, deviceScaleFactor, isMobile, hasTouch },
+    serviceWorkers: 'block',
+  })
+  const line = await supabase.connect(phone)
+  const page = await phone.newPage()
+  page.on('pageerror', (error) => problems.push(error.message))
+  return { page, line, status: page.getByRole('status') }
+}
+
+async function openRoom(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'New game' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New game' })
+  await dialog.getByRole('radio', { name: 'Online' }).tap()
+  await page.screenshot({ path: 'test-results/online-new-game.png' })
+  await dialog.getByRole('button', { name: 'Open a room' }).click()
+  const invitation = page.getByRole('dialog', { name: 'Invite a friend' })
+  await expect(invitation).toBeVisible()
+  await page.screenshot({ path: 'test-results/online-invite.png' })
+  return (await invitation.locator('.code').textContent())!
+}
+
+test('two phones play a whole game through a link', async ({ browser }) => {
+  const supabase = createPretendSupabase()
+  const ann = await createPhone(browser, supabase)
+  const ben = await createPhone(browser, supabase)
+  await open(ann.page)
+  const start = await photograph(ann.page)
+  const code = await openRoom(ann.page)
+  await ann.page.getByRole('button', { name: 'See the board' }).click()
+  await expect(ann.status).toHaveText('Waiting for a friend')
+
+  await open(ben.page, `${address}#join=${code}`)
+  await expect(ben.status).toHaveText("Rival's turn")
+  expect(ben.page.url()).toBe(address)
+  await expect(ann.status).toHaveText('Your turn')
+  await expect(ben.page.getByRole('img', { name: 'Taken by Black' })).toHaveClass('tray near')
+
+  const chess = new Chess()
+  await tap(ben.page, 'e2') // not his piece
+  await tap(ben.page, 'e4')
+  await play(ann.page, chess, 'f2f3')
+  await expect(ben.status).toHaveText('Your turn')
+  await expectBoard(ben.page, start, chess)
+  await ann.page.screenshot({ path: 'test-results/online-game.png' })
+  await play(ben.page, chess, 'e7e5')
+  await expect(ann.status).toHaveText('Your turn')
+  await play(ann.page, chess, 'g2g4')
+  await expect(ben.status).toHaveText('Your turn')
+  await play(ben.page, chess, 'd8h4')
+
+  await expect(ben.page.getByRole('dialog', { name: 'You win!' })).toBeVisible()
+  const lost = ann.page.getByRole('dialog', { name: 'Rival wins!' })
+  await expect(lost).toBeVisible()
+  expect(supabase.games[0]).toMatchObject({ status: 'finished', result: 'b', end_reason: 'checkmate' })
+
+  await lost.getByRole('button', { name: 'New game' }).click()
+  await expect(ann.page.getByRole('dialog', { name: 'New game' })).toBeVisible()
+  await expect(ann.page.locator('.status')).toHaveText("White's turn")
+})
+
+test('the app returns to the game, and gets over a lost connection', async ({ browser }) => {
+  const supabase = createPretendSupabase()
+  const ann = await createPhone(browser, supabase)
+  const ben = await createPhone(browser, supabase)
+  const code = await open(ann.page).then(() => openRoom(ann.page))
+
+  // Ben types the code. At first he gets it wrong
+  await open(ben.page)
+  const start = await photograph(ben.page)
+  await ben.page.getByRole('button', { name: 'New game' }).click()
+  const dialog = ben.page.getByRole('dialog', { name: 'New game' })
+  await dialog.getByRole('radio', { name: 'Online' }).tap()
+  const input = dialog.getByRole('textbox', { name: "Your friend's code" })
+  await input.fill(code === 'AAAAAA' ? 'BBBBBB' : 'AAAAAA')
+  await dialog.getByRole('button', { name: 'Join' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('no open room')
+  await ben.page.screenshot({ path: 'test-results/online-wrong-code.png' })
+  await input.fill(code.toLowerCase())
+  await dialog.getByRole('button', { name: 'Join' }).click()
+  await expect(ben.status).toHaveText("Rival's turn")
+  await expect(ann.status).toHaveText('Your turn')
+
+  const chess = new Chess()
+  await ben.line.cut()
+  await play(ann.page, chess, 'e2e4')
+  await expect(ann.status).toHaveText("Rival's turn")
+  ben.line.restore()
+  await expect(ben.status).toHaveText('Your turn', { timeout: 20_000 })
+  await expectBoard(ben.page, start, chess)
+
+  // Ann's connection is gone while she moves, and comes back
+  await play(ben.page, chess, 'e7e5')
+  await expect(ann.status).toHaveText('Your turn')
+  await ann.line.cut()
+  await play(ann.page, chess, 'g1f3')
+  await expect(ann.page.getByRole('heading', { name: 'No connection' })).toBeVisible()
+  await ann.page.screenshot({ path: 'test-results/online-no-connection.png' })
+  ann.line.restore()
+  await expect(ben.status).toHaveText('Your turn', { timeout: 10_000 })
+
+  // Ben closes the app and opens it again
+  await open(ben.page)
+  await expect(ben.status).toHaveText('Your turn')
+  await expectBoard(ben.page, start, chess)
+  await play(ben.page, chess, 'b8c6')
+  await expect(ann.status).toHaveText('Your turn')
+
+  // A draw offer that he refuses by moving on, and then she gives up
+  await ann.page.getByRole('button', { name: 'Offer draw' }).click()
+  await expect(ben.page.getByRole('button', { name: 'Accept draw' })).toBeVisible()
+  await expect(ben.page.getByRole('heading', { name: 'offers a draw' })).toBeVisible()
+  await ben.page.screenshot({ path: 'test-results/online-draw-offer.png' })
+  await play(ann.page, chess, 'f1b5')
+  await expect(ben.status).toHaveText('Your turn')
+  await play(ben.page, chess, 'a7a6')
+  await expect(ann.page.getByRole('button', { name: 'Offer draw' })).toBeEnabled()
+  await ann.page.getByRole('button', { name: 'Give up' }).click()
+  await ann.page.getByRole('dialog').getByRole('button', { name: 'Give up' }).click()
+  await expect(ben.page.getByRole('dialog', { name: 'You win!' })).toBeVisible()
+  await ben.page.screenshot({ path: 'test-results/online-gave-up.png' })
+})
+
+test('friend and bot games send nothing to the server', async ({ browser }) => {
+  const supabase = createPretendSupabase()
+  const { page } = await createPhone(browser, supabase)
+  const requests: string[] = []
+  page.on('request', (request) => requests.push(request.url()))
+  page.on('websocket', (socket) => requests.push(socket.url()))
+  await open(page)
+  await play(page, new Chess(), 'e2e4 e7e5')
+  expect(requests.filter((url) => url.includes('supabase'))).toEqual([])
+})

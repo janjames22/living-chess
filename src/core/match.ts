@@ -2,16 +2,17 @@ import type { Color } from 'chess.js'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Game, GameState } from './game'
 
-export type Rival = 'friend' | 'bot'
+/** A friend on this phone, the bot, or somebody on another phone. */
+export type Rival = 'friend' | 'bot' | 'online'
 export const LEVELS = [1, 2, 3, 4, 5] as const
 export type Level = (typeof LEVELS)[number]
 
-/** Who plays. Against a friend, `level` and `you` only remember the last bot game. */
+/** Who plays. Against a friend on this phone, `level` and `you` only remember the last bot game. */
 export interface Setup {
   rival: Rival
   /** How strong the bot is, from 1 to 5. */
   level: Level
-  /** The side the player on this phone has against the bot. */
+  /** The side the player on this phone has against the bot or online. */
   you: Color
 }
 
@@ -26,7 +27,7 @@ export interface MatchState extends Setup {
 
 export type Match = StoreApi<MatchState>
 
-/** Knows who sits on each side of the board: this phone on both, or this phone and the bot. */
+/** Knows who sits on each side of the board: this phone on both, or this phone and a rival. */
 export function createMatch(game: Game): Match {
   return createStore<MatchState>()((set, get) => ({
     rival: 'friend',
@@ -35,7 +36,7 @@ export function createMatch(game: Game): Match {
 
     seat({ rival, level, you }) {
       set({ rival, level, you })
-      game.getState().giveTaps(rival === 'bot' ? you : 'both')
+      game.getState().giveTaps(rival === 'friend' ? 'both' : you)
     },
 
     start(setup) {
@@ -52,12 +53,13 @@ export function createMatch(game: Game): Match {
   }))
 }
 
-/** There is a move to take back. Not the bot's very first move: it would only play again. */
+/** There is a move to take back. Not the bot's very first move: it would only play again. Never online. */
 export function canUndo({ rival, you }: Setup, { events }: Pick<GameState, 'events'>): boolean {
+  if (rival === 'online') return false
   return rival === 'bot' ? events.some(({ color }) => color === you) : events.length > 0
 }
 
-/** The player's side against the bot, or nothing when two friends play. */
+/** The player's side against the bot or online, or nothing when two friends play. */
 export function yourSide({ rival, you }: Setup): Color | undefined {
-  return rival === 'bot' ? you : undefined
+  return rival === 'friend' ? undefined : you
 }

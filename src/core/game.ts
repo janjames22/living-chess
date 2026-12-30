@@ -1,6 +1,6 @@
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import { toMoveEvent, type MoveEvent, type Outcome } from './moveEvent'
+import { readMove, toMoveEvent, type MoveEvent, type Outcome } from './moveEvent'
 
 /** A piece and the square it stands on. */
 export interface PlacedPiece {
@@ -10,8 +10,11 @@ export interface PlacedPiece {
 }
 
 export type Result =
-  | { winner: Color; reason: 'checkmate' }
-  | { winner: null; reason: 'stalemate' | 'repetition' | 'fifty-moves' | 'too-few-pieces' }
+  | { winner: Color; reason: 'checkmate' | 'resignation' }
+  | {
+      winner: null
+      reason: 'stalemate' | 'repetition' | 'fifty-moves' | 'too-few-pieces' | 'agreement'
+    }
 
 /** The position after the last move, as chess.js sees it. */
 interface Position {
@@ -43,9 +46,9 @@ interface Hand {
 export interface GameState extends Position, Hand {
   /** Every move so far, in order. The board acts out the ones it has not shown. */
   events: MoveEvent[]
-  /** The side that taps on this phone move, or both. The bot has the other seat. */
-  taps: Color | 'both'
-  giveTaps(taps: Color | 'both'): void
+  /** The side that taps on this phone move. The bot or an online rival has the other seat. */
+  taps: Color | 'both' | 'nobody'
+  giveTaps(taps: Color | 'both' | 'nobody'): void
   /**
    * Makes a move if chess.js allows it. Every move goes through here, from
    * this phone, the bot or an online rival. A pawn that reaches the last row
@@ -62,6 +65,10 @@ export interface GameState extends Position, Hand {
   undo(): void
   /** Starts again from the first position. */
   restart(): void
+  /** Jumps to a game with these moves, up to the first one that chess.js refuses. */
+  load(moves: string[]): void
+  /** Ends the game without a move: a player gives up, or both agree to a draw. */
+  end(result: Result): void
 }
 
 export type Game = StoreApi<GameState>
@@ -140,6 +147,25 @@ export function createGame(startFen?: string): Game {
     restart() {
       chess = new Chess(startFen)
       set({ ...readPosition(chess), ...EMPTY_HAND, events: [] })
+    },
+
+    load(moves) {
+      chess = new Chess(startFen)
+      const events: MoveEvent[] = []
+      for (const text of moves) {
+        if (readResult(chess)) break
+        try {
+          const move = chess.move(readMove(text))
+          events.push(toMoveEvent(move, outcomeOf(readPosition(chess))))
+        } catch {
+          break
+        }
+      }
+      set({ ...readPosition(chess), ...EMPTY_HAND, events })
+    },
+
+    end(result) {
+      if (!get().result) set({ ...EMPTY_HAND, result })
     },
   }))
 }

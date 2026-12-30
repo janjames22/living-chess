@@ -46,6 +46,18 @@ export function toMoveEvent(move: Move, outcome: Outcome): MoveEvent {
   return event
 }
 
+/**
+ * How the board gets from one list of moves to another: 1 is one move played,
+ * -1 is one move taken back, and 0 is a jump to something else.
+ */
+export function stepBetween(before: MoveEvent[], after: MoveEvent[]): 1 | -1 | 0 {
+  const [short, long] = before.length < after.length ? [before, after] : [after, before]
+  if (long.length !== short.length + 1) return 0
+  // The same event, not only an equal one: a loaded game has new events
+  if (short.length > 0 && short[short.length - 1] !== long[short.length - 1]) return 0
+  return long === after ? 1 : -1
+}
+
 /** A move in a few letters, like "e2e4", or "a7a8n" for a pawn that became a knight. */
 export function writeMove({
   from,

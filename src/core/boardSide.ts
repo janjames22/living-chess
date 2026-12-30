@@ -18,7 +18,7 @@ export interface BoardSideState {
 export type BoardSide = StoreApi<BoardSideState>
 
 /**
- * Decides which side sits at the bottom: against the bot always yours, and
+ * Decides which side sits at the bottom: against the bot or online always yours, and
  * otherwise what the two people who share this phone want.
  * It waits until `stage` has acted out a move, so make the stage first.
  */

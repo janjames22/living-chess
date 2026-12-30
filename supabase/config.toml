@@ -1,0 +1,10 @@
+# Settings for the Supabase project. `npx supabase config push` sends them there.
+project_id = "living-chess"
+
+[auth]
+# Guests play without an account
+enable_anonymous_sign_ins = true
+
+[functions.game-action]
+# Only signed-in guests get through to the function
+verify_jwt = true

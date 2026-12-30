@@ -2,14 +2,21 @@ import type { Color } from 'chess.js'
 import type { GameState, Result } from '../core/game'
 import { COLOR_NAMES } from './pieceNames'
 
-/** One line that says whose turn it is, or how the game ended. `you` is your side against the bot. */
+export type RivalName = 'Bot' | 'Rival'
+
+/** One line that says whose turn it is, or how the game ended. `you` is your side against `rival`. */
 export function statusText(
   { turn, inCheck, result }: Pick<GameState, 'turn' | 'inCheck' | 'result'>,
   you?: Color,
+  rival: RivalName = 'Bot',
 ): string {
   switch (result?.reason) {
     case 'checkmate':
-      return `Checkmate! ${winnerText(result.winner, you)}`
+      return `Checkmate! ${winnerText(result.winner, you, rival)}`
+    case 'resignation':
+      return result.winner === you ? `${rival} gave up. You win` : 'You gave up'
+    case 'agreement':
+      return 'You agreed to a draw'
     case 'stalemate':
       return 'Draw by stalemate'
     case 'repetition':
@@ -21,21 +28,36 @@ export function statusText(
   }
 
   // Short enough for one line on a small phone, or the board would jump at every check
-  if (you && turn !== you) return inCheck ? "Check! Bot's turn" : 'Bot is thinking…'
+  if (you && turn !== you) {
+    if (inCheck) return `Check! ${rival}'s turn`
+    return rival === 'Bot' ? 'Bot is thinking…' : `${rival}'s turn`
+  }
   const whose = you ? 'Your' : `${COLOR_NAMES[turn]}'s`
   return `${inCheck ? 'Check! ' : ''}${whose} turn`
 }
 
-function winnerText(winner: Color, you?: Color): string {
+function winnerText(winner: Color, you: Color | undefined, rival: RivalName): string {
   if (!you) return `${COLOR_NAMES[winner]} wins`
-  return winner === you ? 'You win' : 'Bot wins'
+  return winner === you ? 'You win' : `${rival} wins`
 }
 
 /** The headline and the reason on the result screen. `turn` is the side that would move next. */
-export function resultText(result: Result, turn: Color, you?: Color): { title: string; reason: string } {
+export function resultText(
+  result: Result,
+  turn: Color,
+  you?: Color,
+  rival: RivalName = 'Bot',
+): { title: string; reason: string } {
   switch (result.reason) {
     case 'checkmate':
-      return { title: `${winnerText(result.winner, you)}!`, reason: 'Checkmate' }
+      return { title: `${winnerText(result.winner, you, rival)}!`, reason: 'Checkmate' }
+    case 'resignation':
+      return {
+        title: `${winnerText(result.winner, you, rival)}!`,
+        reason: result.winner === you ? 'Your rival gave up.' : 'You gave up.',
+      }
+    case 'agreement':
+      return { title: "It's a draw", reason: 'You both agreed to it.' }
     case 'stalemate':
       return {
         title: "It's a draw",

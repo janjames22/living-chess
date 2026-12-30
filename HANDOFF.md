@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
 **Status, 30 December 2026:** milestones 1, 2 and 3 are built. Milestone 4, online with a friend, works on the real Supabase project `chess_live`: guest sign-in, a room code and link, live moves, giving up, draw offers, and coming back to the game after closing the app. Two browsers on one computer played a whole game through the real server, and it refused an illegal move, an out-of-turn move and a repeated move sent straight to it. **Not done yet:** a game between two phones on different networks, which milestone 4 waits for. On a real phone, the owner has also not yet played a whole game on one phone (milestone 1), timed level 5, or installed the game.
-**Next:** put the game on the web (GitHub: Settings, Pages, Source, GitHub Actions, then push to `main`). Then two phones on different networks play a game.
+**Next:** check that https://janjames22.github.io/living-chess/ opens. The first publishing run failed only because Pages was still off in the repo's settings. Then two phones on different networks play a game.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.

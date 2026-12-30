@@ -72,6 +72,12 @@ body {
   opacity: 0.75;
 }
 
+/* No connection, a draw offer, or a rival who is away */
+.app-header h1.news {
+  color: var(--gold);
+  opacity: 1;
+}
+
 .status {
   margin: 2px 0 0;
   font-size: 1.25rem;
@@ -576,6 +582,12 @@ button.primary {
 
   .app-header {
     grid-area: header;
+  }
+
+  /* There is room for news here, and it moves nothing on the board */
+  .app-header h1.news {
+    position: static;
+    clip-path: none;
   }
 
   .board {

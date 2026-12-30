@@ -1,3 +1,4 @@
+import type { Color } from 'chess.js'
 import type {
   Action,
   GameRow,
@@ -20,16 +21,24 @@ export interface Server {
   enter(): Promise<string>
   send(action: Action): Promise<GameRow>
   read(id: string): Promise<GameRow | null>
-  /**
-   * Calls `nudge` when the game may have changed, and after every reconnection,
-   * and `hear` with whatever the rival's phone sends.
-   */
-  watch(id: string, nudge: () => void, hear: (message: unknown) => void): Line
+  /** Follows a game from the seat of `you`. */
+  watch(id: string, you: Color, listener: Listener): Line
+}
+
+export interface Listener {
+  /** The game may have changed. Also called after every reconnection. */
+  nudge(): void
+  /** Gets whatever the rival's phone sends. */
+  hear(message: unknown): void
+  /** The rival has the game open on their screen, or not any more. */
+  meet(there: boolean): void
 }
 
 /** The live connection between the two phones of a game. */
 export interface Line {
   /** Sends something straight to the rival's phone. False if it did not get through. */
   say(message: object): Promise<boolean>
+  /** Tells the rival whether you have the game open on your screen. */
+  show(here: boolean): void
   stop(): void
 }

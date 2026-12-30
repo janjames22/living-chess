@@ -15,7 +15,9 @@ const ALLOWED = ['x-client-info', 'x-retry-count']
  * server function and the games in memory. Database rights are not part of it.
  */
 export function createPretendSupabase() {
-  const sockets = new Set<{ socket: WebSocketRoute; topics: Set<string> }>()
+  /** For each topic, the name under which the phone shows itself, and whether it does. */
+  type Seats = Map<string, { key: string; here: boolean }>
+  const sockets = new Set<{ socket: WebSocketRoute; topics: Seats }>()
   const { store, games } = createMemoryStore((row: GameRow) => {
     const topic = `realtime:game:${row.id}`
     for (const { socket, topics } of sockets) {
@@ -25,11 +27,23 @@ export function createPretendSupabase() {
     }
   })
 
+  /** Tells everyone on a topic who is there. */
+  function gather(topic: string): void {
+    const there: Record<string, { metas: { phx_ref: string }[] }> = {}
+    for (const { topics } of sockets) {
+      const seat = topics.get(topic)
+      if (seat?.here) there[seat.key] = { metas: [{ phx_ref: seat.key }] }
+    }
+    for (const { socket, topics } of sockets) {
+      if (topics.has(topic)) socket.send(JSON.stringify([null, null, topic, 'presence_state', there]))
+    }
+  }
+
   /** Connects one phone. `down` cuts it off. */
   async function connect(phone: BrowserContext) {
     const net = { down: false }
     const player = crypto.randomUUID()
-    const mine = new Set<WebSocketRoute>()
+    const mine = new Set<() => Promise<void>>()
 
     await phone.route(`${SUPABASE_URL}/**`, async (route) => {
       if (net.down) return route.abort('internetdisconnected')
@@ -38,10 +52,19 @@ export function createPretendSupabase() {
     })
     await phone.routeWebSocket(/pretend\.supabase\.test/, (socket) => {
       if (net.down) return void socket.close()
-      const entry = { socket, topics: new Set<string>() }
+      const entry = { socket, topics: new Map() as Seats }
       sockets.add(entry)
-      mine.add(socket)
-      socket.onClose(() => void sockets.delete(entry))
+      const drop = () => {
+        sockets.delete(entry)
+        mine.delete(cutOff)
+        for (const topic of entry.topics.keys()) gather(topic)
+      }
+      const cutOff = async () => {
+        drop()
+        await socket.close()
+      }
+      mine.add(cutOff)
+      socket.onClose(drop)
       socket.onMessage((message) => {
         if (typeof message !== 'string') {
           // What one phone says to the other
@@ -54,19 +77,23 @@ export function createPretendSupabase() {
           socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {} }]))
           return
         }
-        const [joinRef, ref, topic, event] = JSON.parse(message) as string[]
-        if (event === 'phx_join') entry.topics.add(topic)
+        const [joinRef, ref, topic, event, payload] = JSON.parse(message)
+        const seat = entry.topics.get(topic)
+        if (event === 'phx_join') {
+          entry.topics.set(topic, { key: payload.config.presence.key, here: false })
+        }
         if (event === 'phx_leave') entry.topics.delete(topic)
+        if (event === 'presence' && seat) seat.here = payload.event === 'track'
         const reply = { status: 'ok', response: { postgres_changes: [] } }
         socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', reply]))
+        if (['phx_join', 'phx_leave', 'presence'].includes(event)) gather(topic)
       })
     })
     return {
       player,
       async cut() {
         net.down = true
-        for (const socket of mine) await socket.close()
-        mine.clear()
+        for (const cutOff of [...mine]) await cutOff()
       },
       restore() {
         net.down = false

@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 30 December 2026:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks and six emotes, on the real server and the web.
-**Next:** the owner tries the clocks and emotes between two phones. Then show when the rival is away, and quick match. The three phone checks are still open, and milestone 5, the final art, can start whenever the owner wants to pay for it.
+**Status, 30 December 2026:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web.
+**Next:** the owner tries the clocks, emotes and away sign between two phones. Then quick match, with a way to mute a stranger. The three phone checks are still open, and milestone 5, the final art, can start whenever the owner wants to pay for it.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -171,6 +171,8 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
 
 **Emotes.** The six are in `src/online/emotes.ts`. They go from phone to phone as a broadcast on the game's own channel, so nothing is stored and the server function is not involved. A rule on `realtime.messages` lets only the two players send there. The app shows only its own six, for 3 seconds, and drops any that come faster than one per 1.5 seconds. Your own shows once Supabase says it has it. The channel stays open after the game until you leave, for a last "Good game!". Quick match will need a way to mute a stranger.
 
+**A rival who is away.** Each phone says on the game's channel whether the game is on its screen (Supabase Presence). When the rival closes the game, opens another app or loses the connection, the title turns gold after 5 seconds and says "Brave Rook 42 is away". It changes nothing in the game: the clock decides. The sign shows only for a rival who was seen in this game before, because an app from before this feature never announces itself.
+
 **Live updates.** A database trigger calls `realtime.broadcast_changes` on the private channel `game:<id>`. Follow [Supabase's Realtime guide for AI tools](https://supabase.com/docs/guides/getting-started/ai-prompts/use-realtime). Treat each broadcast as a nudge that can be missed. Fetch the game row when connecting, reconnecting and returning to the app, then catch up from `moves`. The app also looks by itself every 15 seconds, or every 3 seconds while it has no connection.
 
 **Safety.**
@@ -324,7 +326,7 @@ It can start any time after milestone 2, once fal.ai is connected.
 
 - [x] Chess clocks for online games
 - [x] Six emotes
-- [ ] Reconnecting: show when the rival is away
+- [x] Reconnecting: show when the rival is away
 - [ ] Quick match with a stranger
 
 **Done when** a player who leaves loses on time, and both phones always show the same result.
@@ -420,6 +422,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 30 Dec 2026 | Milestone 6, the away sign, as section 7 now describes. On a sideways phone, this sign, "No connection" and draw offers now show; before, they were hidden there. Tests cover another app on the screen, a short break, coming back after the rival left, an older app, and a cut connection in the browser. The changed rules were tried in a throwaway Postgres. Then published it. On the real server the sign came 6 to 7 seconds after a player left, and went within 4 seconds of their return | The owner tries clocks, emotes and the away sign on two phones. Then quick match |
 | 30 Dec 2026 | Milestone 6, emotes, as section 7 now describes. A speech button beside Give up and Offer draw opens the six, and a bubble shows on both phones beside the board. Tests cover both phones, after the game, a lost connection, nonsense and too many. The new rule was tried in a throwaway Postgres: a player may speak, a stranger may not. Then published it. On the real server, emotes arrived in about a third of a second, also after the game | The owner tries clocks and emotes on two phones. Then show when the rival is away |
 | 30 Dec 2026 | Milestone 6, first item: clocks for online games, as section 7 now describes. The time stands beside each side's taken pieces, and 15 of them still fit next to it on a 320 px phone. Tests cover time used and added, a player who walks away, both away, a late move, a phone whose time is wrong, and a browser game lost on time. The new migration was tried in a throwaway Postgres. Photos of a capture show that the camera stays still when time is short. Then published it. On the real server, two browsers showed the same times, and the one that stayed won when the other walked away | The owner plays a game with clocks on two phones. Then emotes and reconnecting |
 | 30 Dec 2026 | Milestone 4, the code. The table and its rights, the server function, guest sign-in, rooms, live moves, giving up, draw offers and coming back to a game. A lost connection, a lost answer and a refused move all end with both phones on the server's game. The rights were tried in a throwaway Postgres: players read only their own games and can't write. The owner said yes to the web, so a workflow for GitHub Pages is ready. Then set up the real project, played a whole game through it with two browsers, and tried to cheat: every attempt was refused | Done: the owner played online between two phones, and it worked. Next are the phone checks at the top, then milestone 5 or 6 |

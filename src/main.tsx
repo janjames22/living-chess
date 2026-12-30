@@ -39,9 +39,9 @@ seatBot({ game, match, stage, bot: createBot() })
 
 if (online) {
   followLinks((code) => void online.getState().join(code))
-  // A phone cuts the connection of an app that is not on screen
+  // A phone cuts the connection of an app that is not on screen, so catch up afterwards
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) online.getState().refresh()
+    online.getState().setHere(!document.hidden)
   })
   window.addEventListener('online', () => online.getState().refresh())
 }

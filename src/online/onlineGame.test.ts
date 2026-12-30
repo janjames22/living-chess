@@ -10,7 +10,7 @@ import { keepGame } from '../core/savedGame'
 import { createStage, type Speed } from '../core/stage'
 import { createMemoryStore } from './memoryStore'
 import { createOnline } from './onlineGame'
-import { Refused, type Server } from './server'
+import { Refused, type Listener, type Server } from './server'
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
@@ -22,13 +22,20 @@ const settle = () => vi.advanceTimersByTimeAsync(0)
 
 /** The real rules of the server, with games in memory. */
 function createWorld() {
-  const listeners = new Set<{ id: string; nudge: () => void; hear: (message: unknown) => void }>()
+  const listeners = new Set<Listener & { id: string; you: Color; here: boolean }>()
   const { store, games } = createMemoryStore((row: GameRow) => {
     for (const { id, nudge } of listeners) if (id === row.id) nudge()
   })
 
-  /** One phone. Its storage outlives the app. */
-  function createPhone(player: string) {
+  /** Tells everybody who is there now. */
+  const gather = () => {
+    for (const one of listeners) {
+      one.meet([...listeners].some((other) => other.here && other.id === one.id && other.you !== one.you))
+    }
+  }
+
+  /** One phone. Its storage outlives the app. An `old` app never says that it is there. */
+  function createPhone(player: string, old = false) {
     const files = new Map<string, string>()
     const storage = {
       getItem: (key: string) => files.get(key) ?? null,
@@ -71,10 +78,13 @@ function createWorld() {
         const row = await store.byId(id)
         return row && shift(row)
       },
-      watch(id, nudge, hear) {
+      watch(id, you, { nudge, hear, meet }) {
         const off = () => net.down || net.deaf
         const listener = {
           id,
+          you,
+          here: false,
+          meet: (there: boolean) => void (off() || meet(there)),
           nudge: () => void (off() || nudge()),
           hear: (message: unknown) => void (off() || hear(message)),
         }
@@ -85,7 +95,14 @@ function createWorld() {
             for (const other of listeners) if (other !== listener && other.id === id) other.hear(message)
             return true
           },
-          stop: () => void listeners.delete(listener),
+          show(here) {
+            listener.here = here && !old
+            gather()
+          },
+          stop() {
+            listeners.delete(listener)
+            gather()
+          },
         }
       },
     }
@@ -492,5 +509,55 @@ describe('emotes', () => {
     send({ emote: 'wow' })
     send({ emote: 'oops' })
     expect(said(ben).w).toBe('wow')
+  })
+})
+
+describe('a rival who is away', () => {
+  const away = ({ online }: { online: Awaited<ReturnType<typeof startGame>>['ann']['online'] }) =>
+    online.getState().rivalAway
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  it('shows after a few seconds, until they are back', async () => {
+    const { ann, ben } = await startGame()
+    expect(away(ann)).toBe(false)
+    ben.online.getState().setHere(false) // another app is on Ben's screen
+    await wait(4000)
+    expect(away(ann)).toBe(false)
+    await wait(1000)
+    expect(away(ann)).toBe(true)
+    expect(away(ben)).toBe(false)
+    ben.online.getState().setHere(true)
+    expect(away(ann)).toBe(false)
+  })
+
+  it('does not show for a moment without a connection', async () => {
+    const { ann, ben } = await startGame()
+    ben.online.getState().setHere(false)
+    await wait(3000)
+    ben.online.getState().setHere(true)
+    await wait(10_000)
+    expect(away(ann)).toBe(false)
+  })
+
+  it('shows when you come back and they have gone meanwhile', async () => {
+    const { ann, ben, annsPhone } = await startGame()
+    ann.online.getState().setHere(false)
+    ben.online.getState().leave()
+    const again = annsPhone.open()
+    await wait(5000)
+    expect(away(again)).toBe(true)
+    again.online.getState().leave()
+    expect(away(again)).toBe(false)
+  })
+
+  it('is not shown for one who was never seen: their app may be an older one', async () => {
+    const { createPhone } = createWorld()
+    const ann = createPhone('ann').open()
+    const ben = createPhone('ben', true).open()
+    await ann.online.getState().create('w')
+    await ben.online.getState().join(ann.online.getState().row!.code)
+    await wait(20_000)
+    expect(ann.online.getState().canSay).toBe(true)
+    expect(away(ann)).toBe(false)
   })
 })

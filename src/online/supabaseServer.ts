@@ -59,13 +59,19 @@ export function createSupabaseServer(url: string, publishableKey: string, region
       return data as GameRow | null
     },
 
-    watch(id, nudge, hear) {
+    watch(id, you, { nudge, hear, meet }) {
+      const rival = you === 'w' ? 'b' : 'w'
       let stopped = false
       let joined = false
+      let here = true
       const channel = supabase()
-        .channel(`game:${id}`, { config: { private: true, broadcast: { ack: true } } })
+        .channel(`game:${id}`, {
+          config: { private: true, broadcast: { ack: true }, presence: { key: you } },
+        })
         .on('broadcast', { event: 'UPDATE' }, nudge)
         .on('broadcast', { event: SAY }, ({ payload }) => hear(payload))
+        .on('presence', { event: 'sync' }, () => meet(rival in channel.presenceState()))
+      const appear = () => void (here ? channel.track({}) : channel.untrack()).catch(() => undefined)
       void supabase()
         .realtime.setAuth()
         .catch(() => undefined) // no connection yet. The channel keeps trying
@@ -73,7 +79,9 @@ export function createSupabaseServer(url: string, publishableKey: string, region
           if (stopped) return
           channel.subscribe((status) => {
             joined = status === 'SUBSCRIBED'
-            if (joined) nudge() // something may have been missed
+            if (!joined) return
+            appear()
+            nudge() // something may have been missed
           })
         })
 
@@ -82,6 +90,11 @@ export function createSupabaseServer(url: string, publishableKey: string, region
           if (!joined) return false
           const message = { type: 'broadcast', event: SAY, payload } as const
           return (await channel.send(message, { timeout: SAY_MS })) === 'ok'
+        },
+        show(now) {
+          if (now === here) return
+          here = now
+          if (joined) appear()
         },
         stop() {
           stopped = true

@@ -197,8 +197,26 @@ test('the clocks run on both phones, and the one who waits too long loses', asyn
   await expect(ben.page.locator('.speech p')).toHaveCount(0)
   await expect(ann.page.getByRole('button', { name: 'Say something' })).toBeEnabled()
 
+  // Ben looks at another app for a while, and comes back
+  const lookAway = (hidden: boolean) =>
+    ben.page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  const away = ann.page.getByRole('heading', { name: 'is away' })
+  await lookAway(true)
+  await expect(away).toBeVisible({ timeout: 10_000 })
+  await ann.page.screenshot({ path: 'test-results/online-away.png' })
+  await lookAway(false)
+  await expect(away).toHaveCount(0)
+  await ben.line.cut()
+  await expect(away).toBeVisible({ timeout: 10_000 })
+  ben.line.restore()
+  await expect(away).toHaveCount(0, { timeout: 20_000 })
+
   // Most of Ben's time goes by, and all of it runs out while Ann watches
-  Object.assign(supabase.games[0], { black_ms: 9000, updated_at: new Date().toISOString() })
+  const now = new Date().toISOString()
+  Object.assign(supabase.games[0], { black_ms: 9000, turn_started_at: now, updated_at: now })
   await open(ann.page)
   await open(ben.page)
   await expect(time(ben.page, 'Black')).toHaveClass('clock runs low')

@@ -1,4 +1,6 @@
+import type { Color } from 'chess.js'
 import { useStore } from 'zustand'
+import type { GameRow } from '../../supabase/functions/game-action/protocol'
 import type { Game } from '../core/game'
 import { yourSide, type Match } from '../core/match'
 import { guestName } from '../online/guestName'
@@ -37,16 +39,27 @@ export function OnlineStatus({ game, match, online }: Props & { online: Online }
 
 /** The small line at the top: the game's name, or who you play online. */
 export function OnlineTitle({ online }: { online: Online }) {
-  return <h1>{useStore(online, titleText)}</h1>
+  const text = useStore(online, titleText)
+  const matters = useStore(online, isNews)
+  return <h1 className={matters ? 'news' : undefined}>{text}</h1>
 }
 
-function titleText({ row, you, connected }: OnlineState): string {
+/** The title says something that the player should notice. */
+function isNews({ row, you, connected, rivalAway }: OnlineState): boolean {
+  return row !== null && (!connected || offersDraw(row, you) || rivalAway)
+}
+
+function offersDraw(row: GameRow, you: Color): boolean {
+  return row.draw_offered_by !== null && row.draw_offered_by !== you
+}
+
+function titleText({ row, you, connected, rivalAway }: OnlineState): string {
   if (!row) return 'Living Chess'
   if (!connected) return 'No connection. Trying again…'
   if (row.status === 'waiting') return `Room ${row.code}`
 
   const rivalId = you === 'w' ? row.black_id : row.white_id
   const name = rivalId ? guestName(rivalId) : 'A guest'
-  const offers = row.draw_offered_by !== null && row.draw_offered_by !== you
-  return offers ? `${name} offers a draw` : `You and ${name}`
+  if (offersDraw(row, you)) return `${name} offers a draw`
+  return rivalAway ? `${name} is away` : `You and ${name}`
 }

@@ -10,6 +10,8 @@ export function problemText(problem: Problem): string {
       return 'Finish your online game before you join another one.'
     case 'no-connection':
       return "Can't reach the server. Check your internet and try again."
+    case 'not-said':
+      return 'Your rival did not get that. Try again in a moment.'
     default:
       return 'That did not work. Try again.'
   }

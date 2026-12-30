@@ -122,6 +122,7 @@ body {
   display: flex;
   flex: none;
   align-items: center;
+  position: relative;
   height: 32px;
   padding: 0 6px;
 }
@@ -186,6 +187,56 @@ body {
 .tray .piece-icon {
   margin-right: -6px;
   animation: arrive 200ms 250ms ease-out backwards;
+}
+
+/* What a player says covers their taken pieces for a moment, never the board or the clock */
+.speech {
+  position: absolute;
+  inset: 0 auto 0 6px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.speech p {
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--text);
+  color: var(--gold-ink);
+  font-weight: 700;
+  line-height: 30px;
+  white-space: nowrap;
+  animation: arrive 200ms ease-out;
+}
+
+[data-speed='off'] .speech p {
+  animation: none;
+}
+
+.controls > .emote-button {
+  flex: 0 0 48px;
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+.emotes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.emotes button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 12px;
+}
+
+.emotes span {
+  font-size: 1.5rem;
 }
 
 /* Next to a clock there is less room for them */

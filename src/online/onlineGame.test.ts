@@ -22,7 +22,7 @@ const settle = () => vi.advanceTimersByTimeAsync(0)
 
 /** The real rules of the server, with games in memory. */
 function createWorld() {
-  const listeners = new Set<{ id: string; nudge: () => void }>()
+  const listeners = new Set<{ id: string; nudge: () => void; hear: (message: unknown) => void }>()
   const { store, games } = createMemoryStore((row: GameRow) => {
     for (const { id, nudge } of listeners) if (id === row.id) nudge()
   })
@@ -71,10 +71,22 @@ function createWorld() {
         const row = await store.byId(id)
         return row && shift(row)
       },
-      watch(id, nudge) {
-        const listener = { id, nudge: () => void (net.down || net.deaf || nudge()) }
+      watch(id, nudge, hear) {
+        const off = () => net.down || net.deaf
+        const listener = {
+          id,
+          nudge: () => void (off() || nudge()),
+          hear: (message: unknown) => void (off() || hear(message)),
+        }
         listeners.add(listener)
-        return () => void listeners.delete(listener)
+        return {
+          async say(message) {
+            if (net.down) return false
+            for (const other of listeners) if (other !== listener && other.id === id) other.hear(message)
+            return true
+          },
+          stop: () => void listeners.delete(listener),
+        }
       },
     }
 
@@ -174,7 +186,10 @@ describe('an online game', () => {
     await settle()
     const resigned = { winner: 'b', reason: 'resignation' }
     expect([gaveUp.ann, gaveUp.ben].map(({ game }) => game.getState().result)).toEqual([resigned, resigned])
-    expect(gaveUp.listeners.size).toBe(0) // nobody listens any more
+    expect(gaveUp.listeners.size).toBe(2) // still there for a last "Good game!"
+    gaveUp.ann.online.getState().leave()
+    gaveUp.ben.online.getState().leave()
+    expect(gaveUp.listeners.size).toBe(0)
 
     const draw = await startGame()
     await draw.ann.online.getState().offerDraw()
@@ -425,5 +440,57 @@ describe('the clocks', () => {
     bensPhone.storage.setItem(key, JSON.stringify(saved))
     bensPhone.net.down = true
     expect(left(bensPhone.open())).toBeNull()
+  })
+})
+
+describe('emotes', () => {
+  const said = ({ online }: { online: Awaited<ReturnType<typeof startGame>>['ann']['online'] }) =>
+    online.getState().said
+
+  it('show on both phones for a moment', async () => {
+    const { ann, ben } = await startGame()
+    await ann.online.getState().say('hello')
+    expect([said(ann), said(ben)]).toEqual([{ w: 'hello', b: null }, { w: 'hello', b: null }])
+    await ann.online.getState().say('wow') // one at a time
+    expect(said(ben).w).toBe('hello')
+    await ben.online.getState().say('nice')
+    expect(said(ann)).toEqual({ w: 'hello', b: 'nice' })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect([said(ann), said(ben)]).toEqual([{ w: null, b: null }, { w: null, b: null }])
+  })
+
+  it('need a rival, and still work after the game until you leave', async () => {
+    const { createPhone } = createWorld()
+    const alone = createPhone('ann').open()
+    await alone.online.getState().create('w')
+    expect(alone.online.getState().canSay).toBe(false)
+
+    const { ann, ben } = await startGame()
+    await ann.online.getState().resign()
+    await settle()
+    await ben.online.getState().say('good-game')
+    expect(said(ann).b).toBe('good-game')
+    ann.online.getState().leave()
+    expect(ann.online.getState()).toMatchObject({ canSay: false, said: { w: null, b: null } })
+  })
+
+  it('say so when they do not arrive', async () => {
+    const { ann, ben, annsPhone } = await startGame()
+    annsPhone.net.down = true
+    await ann.online.getState().say('hello')
+    expect(ann.online.getState().problem).toBe('not-said')
+    expect([said(ann).w, said(ben).w]).toEqual([null, null])
+  })
+
+  it('ignore nonsense, and a rival who sends too many', async () => {
+    const { ben, listeners } = await startGame()
+    const send = (message: unknown) => [...listeners][1].hear(message)
+    for (const message of [null, 'hello', {}, { emote: 'toString' }, { emote: 5 }, { emote: 'you lose' }]) {
+      send(message)
+    }
+    expect(said(ben).w).toBeNull()
+    send({ emote: 'wow' })
+    send({ emote: 'oops' })
+    expect(said(ben).w).toBe('wow')
   })
 })

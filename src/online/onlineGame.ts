@@ -11,7 +11,8 @@ import type { Game, Result } from '../core/game'
 import type { Match } from '../core/match'
 import { readMove, writeMove } from '../core/moveEvent'
 import type { Stage } from '../core/stage'
-import { Refused, type Server } from './server'
+import { readEmote, type Emote } from './emotes'
+import { Refused, type Line, type Server } from './server'
 
 const KEY = 'living-chess/online-game'
 const VERSION = 1
@@ -22,8 +23,11 @@ const RETRY_MS = 3_000
 // After a player's time is up, leave a last move this long to arrive
 const GRACE_MS = 500
 
+const SPEECH_MS = 3000 // how long an emote stays on the screen
+const SPAM_MS = 1500 // emotes that come faster than this are dropped
+
 /** Why something the player asked for did not happen. */
-export type Problem = Refusal | 'no-connection' | 'finish-first'
+export type Problem = Refusal | 'no-connection' | 'finish-first' | 'not-said'
 
 export interface OnlineState {
   /** The game as the server last told it, or nothing when you don't play online. */
@@ -37,6 +41,10 @@ export interface OnlineState {
   /** Waiting for the server's answer to something the player asked for. */
   busy: boolean
   problem: Problem | null
+  /** What each side has just said. */
+  said: Record<Color, Emote | null>
+  /** There is a rival on the line. Also for a while after the game, to say "Good game!". */
+  canSay: boolean
   /** Opens a room, and waits in it for a friend. */
   create(color: Color, clock?: ClockName): Promise<void>
   join(code: string): Promise<void>
@@ -45,6 +53,8 @@ export interface OnlineState {
   resign(): Promise<void>
   offerDraw(): Promise<void>
   acceptDraw(): Promise<void>
+  /** Shows an emote on both phones. */
+  say(emote: Emote): Promise<void>
   /** Leaves the game without telling the server, and brings back the game this phone had before. */
   leave(): void
   /** Comes back to the online game that was going on when the app was closed. */
@@ -75,7 +85,10 @@ export function createOnline(
   { game, match, stage, server, reopen }: Table,
   openStorage: () => Storage = () => window.localStorage,
 ): Online {
-  let stopWatching: (() => void) | undefined
+  let line: Line | undefined
+  const speech: Partial<Record<Color, ReturnType<typeof setTimeout>>> = {}
+  let saying = false
+  let heardAt = -Infinity
   let timer: ReturnType<typeof setTimeout> | undefined
   let working = false
   let again = false
@@ -122,6 +135,8 @@ export function createOnline(
       connected: true,
       busy: false,
       problem: null,
+      said: { w: null, b: null },
+      canSay: false,
 
       create: (color, clock) => ask(() => sit({ type: 'create', color, clock })),
 
@@ -144,6 +159,18 @@ export function createOnline(
       resign: () => tell('resign'),
       offerDraw: () => tell('offer-draw'),
       acceptDraw: () => tell('accept-draw'),
+
+      async say(emote) {
+        const { you, said, canSay } = get()
+        const mine = line
+        if (!mine || !canSay || saying || said[you]) return
+        saying = true
+        const arrived = await mine.say({ emote }).catch(() => false)
+        saying = false
+        if (line !== mine) return // you have left that game
+        if (arrived) speak(you, emote)
+        else set({ problem: 'not-said' })
+      },
 
       leave() {
         if (!get().row) return
@@ -179,15 +206,40 @@ export function createOnline(
     wind()
     if (row.status === 'finished') return
 
-    stopWatching = server.watch(row.id, () => void work(true))
+    line = server.watch(row.id, () => void work(true), hearRival)
+    checkLine()
     void work(true)
   }
 
   function stop(): void {
     clearTimeout(timer)
     clearTimeout(alarm)
-    stopWatching?.()
-    stopWatching = undefined
+    line?.stop()
+    line = undefined
+    for (const timer of Object.values(speech)) clearTimeout(timer)
+    online.setState({ canSay: false, said: { w: null, b: null } })
+  }
+
+  function checkLine(): void {
+    const { row, canSay } = online.getState()
+    const open = line !== undefined && Boolean(row?.white_id && row.black_id)
+    if (open !== canSay) online.setState({ canSay: open })
+  }
+
+  function speak(color: Color, emote: Emote): void {
+    const say = (emote: Emote | null) =>
+      online.setState(({ said }) => ({ said: { ...said, [color]: emote } }))
+    clearTimeout(speech[color])
+    say(emote)
+    speech[color] = setTimeout(() => say(null), SPEECH_MS)
+  }
+
+  function hearRival(message: unknown): void {
+    const emote = readEmote(message)
+    const { you, canSay } = online.getState()
+    if (!emote || !canSay || Date.now() - heardAt < SPAM_MS) return
+    heardAt = Date.now()
+    speak(you === 'w' ? 'b' : 'w', emote)
   }
 
   /** Learns what the server says, unless it is older than what is known already. */
@@ -201,7 +253,9 @@ export function createOnline(
     save()
     show()
     wind()
-    if (row.status === 'finished') stop()
+    checkLine()
+    // The line stays open until you leave, for a last "Good game!"
+    if (row.status === 'finished') clearTimeout(timer)
   }
 
   /** Sets this phone right by the server's time. The way here takes a moment, so it is a little late. */

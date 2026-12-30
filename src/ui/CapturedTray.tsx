@@ -4,6 +4,7 @@ import { capturedBy } from '../core/captured'
 import type { Game } from '../core/game'
 import type { Online } from '../online/onlineGame'
 import { ClockFace } from './ClockFace'
+import { SpeechBubble } from './Emotes'
 import { PieceIcon } from './PieceIcon'
 import { COLOR_NAMES, PIECE_NAMES } from './pieceNames'
 
@@ -39,6 +40,7 @@ export function CapturedTray({ game, color, near, online }: Props) {
         ))}
       </div>
       {online && <ClockFace online={online} color={color} />}
+      {online && <SpeechBubble online={online} color={color} />}
     </div>
   )
 }

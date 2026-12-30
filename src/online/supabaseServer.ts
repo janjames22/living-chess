@@ -6,6 +6,9 @@ import {
 } from '../../supabase/functions/game-action/protocol'
 import { Refused, type Server } from './server'
 
+const SAY = 'SAY'
+const SAY_MS = 4000 // the server says nothing at all when it refuses a message
+
 /**
  * Talks to Supabase. The connection is made at the first call, so a friend or
  * bot game never makes a network request.
@@ -56,24 +59,34 @@ export function createSupabaseServer(url: string, publishableKey: string, region
       return data as GameRow | null
     },
 
-    watch(id, nudge) {
+    watch(id, nudge, hear) {
       let stopped = false
+      let joined = false
       const channel = supabase()
-        .channel(`game:${id}`, { config: { private: true } })
+        .channel(`game:${id}`, { config: { private: true, broadcast: { ack: true } } })
         .on('broadcast', { event: 'UPDATE' }, nudge)
+        .on('broadcast', { event: SAY }, ({ payload }) => hear(payload))
       void supabase()
         .realtime.setAuth()
         .catch(() => undefined) // no connection yet. The channel keeps trying
         .then(() => {
           if (stopped) return
           channel.subscribe((status) => {
-            if (status === 'SUBSCRIBED') nudge() // something may have been missed
+            joined = status === 'SUBSCRIBED'
+            if (joined) nudge() // something may have been missed
           })
         })
 
-      return () => {
-        stopped = true
-        void supabase().removeChannel(channel)
+      return {
+        async say(payload) {
+          if (!joined) return false
+          const message = { type: 'broadcast', event: SAY, payload } as const
+          return (await channel.send(message, { timeout: SAY_MS })) === 'ok'
+        },
+        stop() {
+          stopped = true
+          void supabase().removeChannel(channel)
+        },
       }
     },
   }

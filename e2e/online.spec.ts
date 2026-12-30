@@ -185,6 +185,18 @@ test('the clocks run on both phones, and the one who waits too long loses', asyn
   await expect(time(ann.page, 'Black')).toHaveClass('clock runs')
   await ben.page.screenshot({ path: 'test-results/online-clocks.png' })
 
+  // They talk
+  await ann.page.getByRole('button', { name: 'Say something' }).click()
+  const words = ann.page.getByRole('dialog', { name: 'Say something' })
+  await expect(words.getByRole('button')).toHaveCount(6)
+  await ann.page.screenshot({ path: 'test-results/online-emotes.png' })
+  await words.getByRole('button', { name: 'Nice move!' }).click()
+  await expect(ben.page.locator('.edge.far .speech')).toContainText('Nice move!')
+  await expect(ann.page.locator('.edge.near .speech')).toContainText('Nice move!')
+  await ben.page.screenshot({ path: 'test-results/online-speech.png' })
+  await expect(ben.page.locator('.speech p')).toHaveCount(0)
+  await expect(ann.page.getByRole('button', { name: 'Say something' })).toBeEnabled()
+
   // Most of Ben's time goes by, and all of it runs out while Ann watches
   Object.assign(supabase.games[0], { black_ms: 9000, updated_at: new Date().toISOString() })
   await open(ann.page)

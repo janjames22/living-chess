@@ -42,8 +42,19 @@ export function createPretendSupabase() {
       sockets.add(entry)
       mine.add(socket)
       socket.onClose(() => void sockets.delete(entry))
-      socket.onMessage((text) => {
-        const [joinRef, ref, topic, event] = JSON.parse(String(text)) as string[]
+      socket.onMessage((message) => {
+        if (typeof message !== 'string') {
+          // What one phone says to the other
+          const { joinRef, ref, topic, payload } = readSpoken(message)
+          if (!entry.topics.has(topic)) return
+          for (const other of sockets) {
+            if (other === entry || !other.topics.has(topic)) continue
+            other.socket.send(JSON.stringify([null, null, topic, 'broadcast', payload]))
+          }
+          socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {} }]))
+          return
+        }
+        const [joinRef, ref, topic, event] = JSON.parse(message) as string[]
         if (event === 'phx_join') entry.topics.add(topic)
         if (event === 'phx_leave') entry.topics.delete(topic)
         const reply = { status: 'ok', response: { postgres_changes: [] } }
@@ -87,6 +98,14 @@ export function createPretendSupabase() {
   }
 
   return { connect, games }
+}
+
+/** The library sends broadcasts as bytes: a kind, five lengths, an encoding, and then the parts. */
+function readSpoken(bytes: Buffer) {
+  let at = 7
+  const [joinRef, ref, topic, event] = [1, 2, 3, 4].map((i) => bytes.toString('utf8', at, (at += bytes[i])))
+  const payload: unknown = JSON.parse(bytes.toString('utf8', at + bytes[5]))
+  return { joinRef, ref, topic, payload: { type: 'broadcast', event, payload } }
 }
 
 /** What Supabase gives a new guest. The app never checks the signature. */

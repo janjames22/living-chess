@@ -3,6 +3,7 @@ import { useStore } from 'zustand'
 import type { Online } from '../online/onlineGame'
 import { roomLink } from '../online/roomLink'
 import { Dialog } from './Dialog'
+import { EmoteButton } from './Emotes'
 import { problemText } from './problemText'
 
 /** The buttons under the board during an online game. */
@@ -26,9 +27,12 @@ export function OnlineControls({ online, onNewGame }: { online: Online; onNewGam
   }
   if (row.status === 'finished') {
     return (
-      <button type="button" onClick={onNewGame}>
-        New game
-      </button>
+      <>
+        <button type="button" onClick={onNewGame}>
+          New game
+        </button>
+        <EmoteButton online={online} />
+      </>
     )
   }
 
@@ -47,6 +51,7 @@ export function OnlineControls({ online, onNewGame }: { online: Online; onNewGam
           {offer ? 'Draw offered' : 'Offer draw'}
         </button>
       )}
+      <EmoteButton online={online} />
       {open === 'resign' && (
         <Dialog title="Give up this game?" onClose={() => setOpen(null)}>
           <p>Your rival wins.</p>

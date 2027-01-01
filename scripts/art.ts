@@ -14,6 +14,10 @@ interface Settings {
   height: number
   /** A dark edge around the figure, in original pixels, for art without painted outlines. */
   edge?: number
+  /** How light a grey must be to count as ground shadow, for a figure that is grey itself. */
+  shadow?: number
+  /** The smallest white spot, in pixels, that is a hole in the lower half. Higher for shiny armour. */
+  hole?: number
   /** Corrections by eye: `scale` for a figure painted too big or small, `right` moves it, in original pixels. */
   pictures?: Record<string, { scale?: number; right?: number }>
 }
@@ -106,7 +110,7 @@ async function pack(folder: string, settings: Settings) {
 
 /** Cuts one figure out and dresses it for both armies. */
 async function cutOut(file: string, name: string, settings: Settings): Promise<Figure> {
-  const { edge = 0 } = settings
+  const { edge = 0, shadow = SHADOW.light, hole = HOLE.below } = settings
   const room = edge + 2 // around the picture, for the edge
   const { data, info } = await sharp(file)
     .removeAlpha()
@@ -114,7 +118,7 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
     .raw()
     .toBuffer({ resolveWithObject: true })
   const { width, height } = info
-  const alpha = await soften(findFigure(data, width, height), width, height)
+  const alpha = await soften(findFigure(data, width, height, shadow, hole), width, height)
 
   const outline = grow(alpha, width, edge)
 
@@ -151,7 +155,7 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
 }
 
 /** 255 where the figure is and 0 on the background, also in holes such as between spear and arm. */
-function findFigure(data: Buffer, width: number, height: number): Buffer {
+function findFigure(data: Buffer, width: number, height: number, shadow: number, below: number): Buffer {
   const figure = Buffer.alloc(width * height, 255)
   const seen = new Uint8Array(width * height)
   const whiteness = (i: number) => Math.min(data[i * 3], data[i * 3 + 1], data[i * 3 + 2])
@@ -159,7 +163,7 @@ function findFigure(data: Buffer, width: number, height: number): Buffer {
   const isShadow = (i: number) => {
     const least = whiteness(i)
     const most = Math.max(data[i * 3], data[i * 3 + 1], data[i * 3 + 2])
-    return i > seen.length * SHADOW.from && least >= SHADOW.light && most - least <= SHADOW.colour
+    return i > seen.length * SHADOW.from && least >= shadow && most - least <= SHADOW.colour
   }
 
   const flood = (start: number, white: number): number[] => {
@@ -186,7 +190,7 @@ function findFigure(data: Buffer, width: number, height: number): Buffer {
   for (let i = 0; i < seen.length; i++) {
     if (seen[i] || whiteness(i) < HOLE.white) continue
     const hole = flood(i, HOLE.white)
-    const least = i > seen.length / 2 ? HOLE.below : HOLE.above
+    const least = i > seen.length / 2 ? below : HOLE.above
     if (hole.length >= least) for (const p of hole) figure[p] = 0
   }
   removeSpecks(figure, width)

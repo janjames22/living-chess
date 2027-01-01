@@ -1,4 +1,4 @@
-# Living Chess (working title)
+# James Chess
 
 A phone-first chess game where every piece is a character that acts out its own move. There are three ways to play: online, with a friend on the same phone, and against a bot. The friend and bot modes work with no internet.
 

@@ -1,4 +1,4 @@
-# Living Chess (working title)
+# James Chess
 
 Chess for phones and browsers where every piece is a character that acts out its move.
 

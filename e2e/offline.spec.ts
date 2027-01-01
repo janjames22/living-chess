@@ -137,7 +137,7 @@ test('after one visit the app opens and plays with no internet', async ({ contex
 })
 
 test('the page about deleting your data opens, also once the phone has kept the game', async ({ context }) => {
-  const heading = (page: Page) => page.getByRole('heading', { name: 'Delete your Living Chess data' })
+  const heading = (page: Page) => page.getByRole('heading', { name: 'Delete your James Chess data' })
   await startServer(now)
   const page = await context.newPage()
   await page.goto(`${address}delete-data.html`) // straight from the store, without the game
@@ -159,7 +159,7 @@ test('a new version waits until the app is opened again', async ({ context }) =>
 
   await startServer(newer)
   let page = await open(context)
-  await expect(page).toHaveTitle('Living Chess')
+  await expect(page).toHaveTitle('James Chess')
   const start = await photograph(page)
   const chess = new Chess()
   await startBotGame(page)
@@ -172,12 +172,12 @@ test('a new version waits until the app is opened again', async ({ context }) =>
 
   await playAgainstBot(page, chess, 'e2e4')
   await expectBoard(page, start, chess)
-  await expect(page).toHaveTitle('Living Chess')
+  await expect(page).toHaveTitle('James Chess')
   await page.close()
 
   // Next time it is the new version, with the same game
   page = await open(context)
-  await expect(page).toHaveTitle('Newer Living Chess')
+  await expect(page).toHaveTitle('Newer James Chess')
   await expectBoard(page, start, chess)
 })
 
@@ -187,7 +187,7 @@ test('it has the name and the icons that a phone needs to install it', async ({ 
   const link = await page.locator('link[rel="manifest"]').getAttribute('href')
   const manifest = await (await request.get(new URL(link!, address).href)).json()
   expect(manifest).toMatchObject({
-    name: 'Living Chess',
+    name: 'James Chess',
     start_url: '/',
     display: 'standalone',
   })

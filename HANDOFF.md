@@ -1,4 +1,4 @@
-# Handoff: Living Chess (working title)
+# Handoff: James Chess
 
 **Status, 1 January 2027:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web. Quick match with a stranger is there too, so all of milestone 6 is built. Milestone 7 has begun: the Android app builds and runs on an emulator, but it has not been on a real phone yet. It is on the branch `android-app`, not on `main`.
 **Next:** the owner tries the clocks, emotes, away sign and quick match between two phones. Milestone 5, the final art, has begun with a free model on the owner's Mac instead of fal.ai (section 8). The owner then chose a 3D look and the 3D Pip in `art/raw/pip/rest-1.png`. All 11 of his 3D pictures are in the game. The owner approved him on 1 January 2027. Bram's 11 pictures are in the game on the owner's Mac too, and the owner approved him on 1 January 2027. Vesna is in the game there too, also approved that day. So is Orla, approved the same day. So is Dolm, approved the same day. So is Aldric, approved the same day, so all six characters are done. The scene is in the game on the owner's Mac, approved the same day. So are the effects and icons, the last art of milestone 5, approved the same day. The owner had all the new art put on the web on 1 January 2027. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open. The owner approved the app icon on 1 January 2027. The game has sound, which the owner approved on 1 January 2027. The branch `android-app` is merged into `main`, so the web game has the icon, the sound and data deletion too. For milestone 7, next: the owner tries the app on their phone. Then the signed build and the store page.
@@ -30,6 +30,7 @@ All three use the full rules: castling, en passant, promotion with a choice of p
 | Screen | Portrait phone first, then desktop | Proposed |
 | Tools | React, Supabase and Capacitor, which the owner has already shipped to Google Play, plus Phaser 4 for the board | Proposed |
 | On the web | The game may be on the web, through GitHub Pages | Owner |
+| Name | James Chess. It was called Living Chess until 1 January 2027. The folder, the GitHub project, the web address and the names under which a phone saves games keep the old one, because changing them would break links and lose saved games | Owner |
 | Android app ID | `io.github.janjames22.livingchess`. It can't change after the first upload to Google Play | Proposed |
 | Sign-in | Play as a guest, no account needed | Proposed |
 | Sound | Made in code, no files and no downloads. On by default, with a switch in Settings | Owner |
@@ -243,7 +244,7 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
 *The test APK*
 
 1. `npm run android`, then `cd android && ./gradlew assembleDebug`.
-2. The file is `~/Library/Caches/living-chess-android/app/outputs/apk/debug/app-debug.apk`. Copy it to the phone, or send it. It needs Android 8 or newer.
+2. The file is `~/Library/Caches/living-chess-android/app/outputs/apk/debug/app-debug.apk`. It needs Android 8 or newer. Best with a USB cable: `./gradlew installDebug` builds it and puts it on the phone. Or copy it by USB or Google Drive. Messenger refused the file when the owner tried.
 3. Open it on the phone and allow the app you opened it from to install apps.
 4. A newer test APK from the same Mac installs over the old one and keeps the saved game. The Google Play version does not, because its key is another one: remove the test app first. That also removes the saved game and the guest, so tap "Delete my online data" before.
 
@@ -251,7 +252,7 @@ Never publish the test APK. It is open to debugging tools.
 
 *The AAB for Google Play*
 
-1. Owner: choose the final name, and say yes to the app ID. The ID can't change after the first upload.
+1. Owner: say yes to the app ID. It can't change after the first upload.
 2. Owner: make the upload key in the Terminal app, not through Claude, so the password stays out of the chat. Keep the file outside this project, with a copy in a second safe place, and the password in a password manager:
    ```bash
    keytool -genkeypair -v -keystore ~/living-chess-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
@@ -422,7 +423,8 @@ It can start any time after milestone 2.
 - [x] Sound, with a switch in Settings
 - [x] Test APK, tried on the emulator. The steps are in section 7
 - [ ] The owner has tried it on a real phone
-- [ ] Final name, and the owner's upload key
+- [x] Final name: James Chess
+- [ ] The app ID confirmed, and the owner's upload key
 - [ ] Signed AAB for Google Play
 - [ ] The store page, and the upload to closed testing
 - [x] Data deletion: the button, the database step and the server function, tried on the real server. The owner's earlier Play Store app was not found on this Mac, so nothing was reused
@@ -498,7 +500,6 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 |---|---|---|
 | Is the fantasy cartoon cast right, or another theme? | The first picture in milestone 5 | Use section 3 |
 | Should strangers be able to play each other? | Milestone 6 | Yes, through quick match |
-| What is the game's final name? | Milestone 7 | Keep the working title |
 | Should the server delete guests by itself after 90 days without a visit? Someone who has removed the app can't reach their guest any more, and nobody can tell which one it was | The store page | No. They stay on the server until somebody deletes them |
 | Should two nearby phones connect without internet? | Any time | No, not in version 1 |
 
@@ -522,6 +523,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 1 Jan 2027 | The owner chose the final name, James Chess. It now stands everywhere a player sees it: the app, the web game, the phone's home screen and the page for the store. A search found no game with exactly this name on Google Play; the nearest is "Jam Chess". The test APK was built again as `james-chess-test.apk` and tried on the emulator. The owner could not send the first one through Messenger | The app on the owner's phone, with a USB cable. Then the app ID and the upload key |
 | 1 Jan 2027 | Built a test APK with everything in it and put it in the owner's Downloads folder as `living-chess-test.apk`. That same file was tried on the emulator in airplane mode: a move, Settings, and deleting online data on a phone without a guest. The website was checked too: icon, sound, delete button and the page for the store. Section 7 now has the steps for the APK and the AAB. Not tried: deleting a real guest from the Android app | The app on the owner's phone. Then the name and the upload key |
 | 1 Jan 2027 | With the owner's yes, merged `android-app` into `main`, which puts the new icon, the sound, the delete button and the page for the store on the web | The app on the owner's phone. Then the signed build and the store page |
 | 1 Jan 2027 | With the owner's yes, published the database step and the server function (version 4) for data deletion. On the real server, two browsers played a move, and one player deleted their data. That took 1.3 seconds, and the rival had won after 2.1. The old key could read nothing and open no room, and a second try was fine. Then the other guest was deleted too. Of both, only 4 copies of live updates were left, which Supabase drops within 4 days | The app on the owner's phone. Then `main`, the signed build and the store page |

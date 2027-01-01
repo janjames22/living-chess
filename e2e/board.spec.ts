@@ -29,7 +29,7 @@ test.afterEach(() => {
 })
 
 test('the board opens and fills a small phone screen', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: 'Living Chess' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'James Chess' })).toBeVisible()
   await expect(page.getByRole('status')).toHaveText("White's turn")
 
   // React runs effects twice in development, but only one board may start

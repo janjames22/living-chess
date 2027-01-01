@@ -113,7 +113,7 @@ function Invitation({ code, onClose }: { code: string; onClose: () => void }) {
   const send = async () => {
     try {
       if (typeof navigator.share === 'function') {
-        await navigator.share({ title: 'Living Chess', text: `Play chess with me! Code: ${code}`, url })
+        await navigator.share({ title: 'James Chess', text: `Play chess with me! Code: ${code}`, url })
       } else {
         await navigator.clipboard.writeText(url)
         setSent(true)

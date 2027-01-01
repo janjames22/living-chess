@@ -16,8 +16,8 @@ export default defineConfig(({ mode }) => ({
       // Don't import `virtual:pwa-register`: that would reload the page in the middle of a game
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Living Chess',
-        short_name: 'Living Chess',
+        name: 'James Chess',
+        short_name: 'James Chess',
         description: 'Chess where every piece is a living character.',
         theme_color: BACKGROUND,
         background_color: BACKGROUND,

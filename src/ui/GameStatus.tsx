@@ -55,7 +55,7 @@ function offersDraw(row: GameRow, you: Color): boolean {
 }
 
 function titleText({ row, you, connected, rivalAway }: OnlineState): string {
-  if (!row) return 'Living Chess'
+  if (!row) return 'James Chess'
   if (!connected) return 'No connection. Trying again…'
   if (isSearching(row)) return 'Keep the game open'
   if (row.status === 'waiting') return `Room ${row.code}`

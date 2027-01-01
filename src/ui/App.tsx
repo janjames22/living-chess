@@ -40,7 +40,7 @@ export default function App({ game, side, stage, match, online }: Props) {
   return (
     <main className="app" data-speed={speed}>
       <header className="app-header">
-        {online ? <OnlineTitle online={online} /> : <h1>Living Chess</h1>}
+        {online ? <OnlineTitle online={online} /> : <h1>James Chess</h1>}
         {online ? (
           <OnlineStatus game={game} match={match} online={online} />
         ) : (

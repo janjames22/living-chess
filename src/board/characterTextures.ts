@@ -1,6 +1,7 @@
 import type { Color, PieceSymbol } from 'chess.js'
 import type Phaser from 'phaser'
-import { CHARACTERS, baseOf, drawOutline, drawPart, type Part } from './pieceArt'
+import { areaOf, drawPicture, sheetOf } from './paintedArt'
+import { CHARACTERS, FEET, baseOf, drawOutline, drawPart, type Part } from './pieceArt'
 
 export const CHARACTER_TEXTURE = 'characters'
 
@@ -21,6 +22,17 @@ export function frameName(color: Color, type: PieceSymbol, part: Part, layer: La
   return `${color}${type}-${part.name}-${layer}`
 }
 
+export function pictureName(color: Color, type: PieceSymbol, picture: string): string {
+  return `${color}${type}-painted-${picture}`
+}
+
+/** The point of a painted picture where the feet stand, for Phaser's setOrigin. */
+export function feetOrigin(type: PieceSymbol, square: number): { x: number; y: number } {
+  const box = toPixels(paintedArea(type), square)
+  const unit = square / 100
+  return { x: (50 * unit - box.x) / box.width, y: (FEET * unit - box.y) / box.height }
+}
+
 /** The point of a part's picture that its joint sits on, for Phaser's setOrigin. */
 export function originOf(type: PieceSymbol, part: Part, square: number): { x: number; y: number } {
   const { x, y, width, height } = pixelBox(type, part, square)
@@ -36,7 +48,15 @@ export function drawCharacterTexture(textures: Phaser.Textures.TextureManager, s
   const drawings: { name: string; box: Box; draw: (context: CanvasRenderingContext2D) => void }[] = []
   for (const color of ['w', 'b'] as const) {
     for (const type of ['p', 'n', 'b', 'r', 'q', 'k'] as const) {
-      for (const part of [baseOf(type), ...CHARACTERS[type]]) {
+      const sheet = sheetOf(type)
+      for (const picture of sheet?.pictures ?? []) {
+        drawings.push({
+          name: pictureName(color, type, picture),
+          box: toPixels(paintedArea(type), square),
+          draw: (c) => drawPicture(c, type, color, picture, { x: 50, y: FEET }),
+        })
+      }
+      for (const part of [baseOf(type), ...(sheet ? [] : CHARACTERS[type])]) {
         const box = pixelBox(type, part, square)
         drawings.push(
           { name: frameName(color, type, part, 'outline'), box, draw: (c) => drawOutline(c, part, color) },
@@ -83,7 +103,15 @@ export function drawCharacterTexture(textures: Phaser.Textures.TextureManager, s
 
 /** Where a part's picture lies on its square, in whole pixels. */
 function pixelBox(type: PieceSymbol, part: Part, square: number): Box {
-  const box = measure(type, part)
+  return toPixels(measure(type, part), square)
+}
+
+function paintedArea(type: PieceSymbol): Box {
+  const sheet = sheetOf(type)
+  return sheet ? areaOf(sheet, { x: 50, y: FEET }) : { x: 0, y: 0, width: 100, height: 100 }
+}
+
+function toPixels(box: Box, square: number): Box {
   const unit = square / 100
   const x = Math.floor(box.x * unit)
   const y = Math.floor(box.y * unit)

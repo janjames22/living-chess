@@ -1,9 +1,20 @@
 import type { Color, PieceSymbol, Square } from 'chess.js'
 import Phaser from 'phaser'
 import type { Action, CharacterView, Route } from './CharacterView'
-import { CHARACTER_TEXTURE, frameName, originOf } from './characterTextures'
+import { CHARACTER_TEXTURE, feetOrigin, frameName, originOf, pictureName } from './characterTextures'
+import { sheetOf } from './paintedArt'
 import { CHARACTERS, FEET, baseOf, type Part } from './pieceArt'
-import { ACTION_MS, BEATEN, REST, actionPose, travelPose, wayCovered, type Pose } from './poses'
+import {
+  ACTION_MS,
+  BEATEN,
+  REST,
+  actionPose,
+  paintedActionPose,
+  paintedTravelPose,
+  travelPose,
+  wayCovered,
+  type Pose,
+} from './poses'
 
 const BREATH_MS = 2600
 const HOP_MS = 110 // picking a character up or putting it down
@@ -17,7 +28,8 @@ interface Point {
 }
 
 /**
- * A character made of simple shapes that turn around their joints.
+ * A character on the board. It is made of simple shapes that turn around their
+ * joints, or of painted pictures if its art is finished. Both move the same way.
  *
  * Its position on the board is where its feet touch the ground. Hops and leaps
  * only raise the picture, and a shadow stays behind on the ground.
@@ -35,6 +47,8 @@ export class PuppetCharacter implements CharacterView {
   /** The outlines go behind the base and the painted parts in front, so each has a layer. */
   private readonly layers: Phaser.GameObjects.Container[]
   private readonly parts: { part: Part; images: Phaser.GameObjects.Image[] }[]
+  /** The painted figure, which takes the place of the parts. */
+  private readonly painted: Phaser.GameObjects.Image | null
   /** The light around Orla's lantern. */
   private readonly glow: Phaser.GameObjects.Arc | null
   private resting: Pose = REST
@@ -58,7 +72,8 @@ export class PuppetCharacter implements CharacterView {
 
     const base = baseOf(this.type)
     const baseAt = this.offsetOf(base.joint, { x: 50, y: 100 })
-    const images = CHARACTERS[this.type].map((part) => ({
+    const hasArt = sheetOf(this.type) !== null
+    const images = (hasArt ? [] : CHARACTERS[this.type]).map((part) => ({
       part,
       images: [this.draw(part, 'outline'), this.draw(part, 'paint')],
     }))
@@ -66,6 +81,8 @@ export class PuppetCharacter implements CharacterView {
     this.layers = [0, 1].map((layer) =>
       scene.add.container(0, (FEET / 100 - 1) * size, images.map((entry) => entry.images[layer])),
     )
+    this.painted = hasArt ? this.paint() : null
+    if (this.painted) this.layers[1].add(this.painted)
     this.glow =
       this.type === 'b'
         ? scene.add
@@ -97,7 +114,8 @@ export class PuppetCharacter implements CharacterView {
       this.skip()
       return Promise.resolve()
     }
-    return this.run(ms ?? ACTION_MS[action], (t) => this.apply(actionPose(this.type, action, t)))
+    const poseAt = this.painted ? paintedActionPose : actionPose
+    return this.run(ms ?? ACTION_MS[action], (t) => this.apply(poseAt(this.type, action, t)))
   }
 
   travelTo(square: Square, ms: number, { short = 0, bend = 0 }: Route = {}): Promise<void> {
@@ -108,11 +126,12 @@ export class PuppetCharacter implements CharacterView {
     const part = whole > 0 ? squares / whole : 0
     const to = { x: from.x + (end.x - from.x) * part, y: from.y + (end.y - from.y) * part }
 
+    const poseAt = this.painted ? paintedTravelPose : travelPose
     return this.run(ms, (t) => {
       const way = wayCovered(this.type, t)
       const aside = Math.sin(way * Math.PI) * bend * this.size
       this.root.setPosition(from.x + (to.x - from.x) * way, from.y + (to.y - from.y) * way + aside)
-      this.apply(travelPose(this.type, t, squares))
+      this.apply(poseAt(this.type, t, squares))
     })
   }
 
@@ -253,6 +272,7 @@ export class PuppetCharacter implements CharacterView {
     this.body.y = -height
     this.shadow.setVisible(height > unit).setScale(1 - Math.min(0.4, height / this.size / 3))
     this.root.setAlpha(pose.alpha)
+    this.painted?.setFrame(pictureName(this.color, this.type, pose.picture ?? 'rest-1'), false, false)
 
     for (const layer of this.layers) {
       layer.x = pose.shift * unit * this.side
@@ -276,6 +296,13 @@ export class PuppetCharacter implements CharacterView {
     const origin = originOf(this.type, part, this.size)
     return this.scene.add
       .image(0, 0, CHARACTER_TEXTURE, frameName(this.color, this.type, part, layer))
+      .setOrigin(origin.x, origin.y)
+  }
+
+  private paint(): Phaser.GameObjects.Image {
+    const origin = feetOrigin(this.type, this.size)
+    return this.scene.add
+      .image(0, 0, CHARACTER_TEXTURE, pictureName(this.color, this.type, 'rest-1'))
       .setOrigin(origin.x, origin.y)
   }
 

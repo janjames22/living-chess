@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { sceneMs } from './board/choreographer'
+import { loadArt } from './board/paintedArt'
 import { createBot } from './bot/bot'
 import { seatBot } from './bot/seatBot'
 import { createBoardSide } from './core/boardSide'
@@ -45,6 +46,8 @@ if (online) {
   })
   window.addEventListener('online', () => online.getState().refresh())
 }
+
+await loadArt() // the pictures are ready before the board opens, and nothing loads later
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

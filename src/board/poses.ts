@@ -15,6 +15,8 @@ export interface Pose {
   alpha: number
   /** Turns or shifts single parts. */
   parts: Partial<Record<string, { turn?: number; x?: number; y?: number }>>
+  /** For painted characters: which picture shows. Without one, the resting picture. */
+  picture?: string
 }
 
 export const REST: Pose = { hop: 0, lean: 0, shift: 0, width: 1, height: 1, alpha: 1, parts: {} }
@@ -138,6 +140,43 @@ export function travelPose(piece: PieceSymbol, t: number, squares: number): Pose
         },
       }
     }
+  }
+}
+
+/** The same way for a painted character. Its legs are in the pictures, which follow the distance too. */
+export function paintedTravelPose(piece: PieceSymbol, t: number, squares: number): Pose {
+  const pose = travelPose(piece, t, squares)
+  if (t <= 0 || t >= 1) return pose
+
+  // Two pictures for every step: feet apart when he is down, and together when he is up
+  const steps = Math.max(1, Math.round(squares * (piece === 'p' ? 2 : 1)))
+  const picture = Math.floor(wayCovered(piece, t) * steps * 2 + 0.5) % 4
+  return { ...pose, picture: `move-${picture + 1}` }
+}
+
+/** An action for a painted character. The picture shows the pose, so the figure itself bends less. */
+export function paintedActionPose(piece: PieceSymbol, action: Exclude<Action, 'move'>, t: number): Pose {
+  const pose = actionPose(piece, action, t)
+  switch (action) {
+    case 'attack': {
+      const picture = t < 0.35 ? 'attack-1' : t < 0.65 ? 'attack-2' : 'attack-3'
+      return { ...pose, lean: pose.lean / 3, picture: t <= 0 || t > 0.9 ? undefined : picture }
+    }
+    case 'hurt':
+      return { ...pose, lean: pose.lean / 2, picture: t <= 0 || t >= 1 ? undefined : 'hurt-1' }
+    case 'defeat':
+      return {
+        ...pose,
+        lean: pose.lean / 8,
+        width: 1,
+        height: 1,
+        picture: t < 0.35 ? 'hurt-1' : 'defeat-1',
+      }
+    case 'special':
+      // The pawn stays on his knees until he becomes the new piece
+      return piece === 'p' && t > 0.3 ? { ...REST, picture: 'special-1' } : pose
+    default:
+      return pose
   }
 }
 

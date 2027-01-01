@@ -1,0 +1,25 @@
+{
+  "p": {
+    "file": "pip.webp",
+    "width": 288,
+    "height": 238,
+    "feet": {
+      "x": 108,
+      "y": 236
+    },
+    "unit": 2.75,
+    "pictures": [
+      "attack-1",
+      "attack-2",
+      "attack-3",
+      "defeat-1",
+      "hurt-1",
+      "move-1",
+      "move-2",
+      "move-3",
+      "move-4",
+      "rest-1",
+      "special-1"
+    ]
+  }
+}

@@ -45,6 +45,22 @@ test('the board opens and fills a small phone screen', async ({ page }) => {
   await page.screenshot({ path: 'test-results/start.png' })
 })
 
+test('the game still opens and plays when the painted art does not load', async ({ page }) => {
+  await holdStill(page)
+  const painted = await photograph(page)
+  await page.route('**/art/*', (route) => route.abort())
+  await page.reload()
+  await expect(page.getByTestId('board')).toHaveAttribute('data-ready', 'true')
+  await holdStill(page)
+
+  const simple = await photograph(page)
+  expect(changedSquares(painted, simple)).toContain('e2') // the simple pawn is back
+  const chess = new Chess()
+  await play(page, chess, 'e2e4 d7d5 e4d5')
+  await expectBoard(page, simple, chess)
+  problems = [] // the browser reports the missing picture
+})
+
 test.describe('playing', () => {
   // Fewer pixels to draw, so the game plays faster. The test above covers sharp screens
   test.use({ deviceScaleFactor: 1 })

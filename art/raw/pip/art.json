@@ -1,0 +1,9 @@
+{
+  "piece": "p",
+  "height": 80,
+  "edge": 7,
+  "pictures": {
+    "attack-1": { "scale": 1.08 },
+    "attack-2": { "scale": 1.08 }
+  }
+}

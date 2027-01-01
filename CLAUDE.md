@@ -64,7 +64,7 @@ This is Phaser 4. Some Phaser 3 code breaks here, mostly in rendering and effect
 ## Art
 
 - Use the `game-assets-enhancement` skill for all pictures. Follow its still-scene advice and skip the scrolling parts (hills, parallax, props that sweep past).
-- Every picture costs the owner real money on fal.ai. Before each batch, say how many pictures and about how much, then wait for a yes.
+- Make pictures with the free, open-source model on the owner's Mac (`HANDOFF.md`, section 8), not with fal.ai or another paid service. If a paid one ever seems needed, say how many pictures and about how much, then wait for a yes.
 - Finish the pawn and get it approved inside the game before making any other character.
 - The game must stay playable with the simple placeholder characters. Missing art never blocks other work.
 

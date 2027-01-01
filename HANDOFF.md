@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 30 December 2026:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web. Quick match with a stranger is there too, so all of milestone 6 is built.
-**Next:** the owner tries the clocks, emotes, away sign and quick match between two phones, and then chooses between milestone 5, the final art, and milestone 7, Android. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open, and milestone 5, the final art, can start whenever the owner wants to pay for it.
+**Status, 1 January 2027:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web. Quick match with a stranger is there too, so all of milestone 6 is built.
+**Next:** the owner tries the clocks, emotes, away sign and quick match between two phones. Milestone 5, the final art, has begun with a free model on the owner's Mac instead of fal.ai (section 8). The owner then chose a 3D look and the 3D Pip in `art/raw/pip/rest-1.png`. All 11 of his 3D pictures are in the game on the owner's Mac, not yet on the web. The owner approved him on 1 January 2027. Next come the resting pictures of the other five. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -24,8 +24,8 @@ All three use the full rules: castling, en passant, promotion with a choice of p
 |---|---|---|
 | Ways to play | Online, friend on the same phone, bot | Owner |
 | Main feature | Every piece is a character that acts out its move | Owner |
-| Art | Made with the installed `game-assets-enhancement` skill, not Higgsfield | Owner |
-| Look | Hand-painted fantasy cartoon, 2D, seen from slightly above | Proposed |
+| Art | Made with a free, open-source model on the owner's Mac, following the installed `game-assets-enhancement` skill. Not fal.ai, not Higgsfield | Owner |
+| Look | 3D-looking characters, like film or toy figures, as pictures on a flat board, seen from slightly above | Owner |
 | Armies | The same six characters in two colour sets | Proposed |
 | Screen | Portrait phone first, then desktop | Proposed |
 | Tools | React, Supabase and Capacitor, which the owner has already shipped to Google Play, plus Phaser 4 for the board | Proposed |
@@ -109,7 +109,7 @@ this phone / bot / online rival
 - **Seats.** Every game has two seats. This phone, the bot or an online rival fills each one. The board never knows which of them moved. `src/core/match.ts` gives out the seats.
 - **Choreographer.** A plain function that turns a `MoveEvent` into a timed list of actions, such as "Pip runs to e4" and "dust at e4". It has no Phaser code, so tests can check it.
 - **Offline.** `vite-plugin-pwa`, set up in `vite.config.ts`, saves every file of the built app on the phone during the first visit. When there is a new version, it replaces those files while the app is open, and shows the next time the app is opened. So a running game must already have everything it needs. Load nothing later with `import()`, and load pictures and sounds before the game starts.
-- **Characters.** One interface with two versions. `PuppetCharacter` is drawn from simple shapes in code and works from milestone 2. `SpriteCharacter` uses the final art. A manifest lists which pieces have final art, so art can arrive one character at a time.
+- **Characters.** `PuppetCharacter` draws every character on the board. A piece without final art is made of simple shapes that turn around their joints. A piece with final art shows painted pictures instead, chosen by `paintedTravelPose` and `paintedActionPose` in `poses.ts`. `src/board/artSheets.json`, written by `npm run art`, lists which pieces have final art, so art can arrive one character at a time. `paintedArt.ts` loads the sheets before the board opens. If one does not load, that piece stays the simple character.
 
 ```ts
 import type { Square } from 'chess.js'
@@ -209,31 +209,37 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
 
 ### What the skill is
 
-`game-assets-enhancement` is a set of instructions. It contains no ready-made pictures. With it, Claude writes a style guide, makes each picture through fal.ai, cuts out the background and puts it in the game.
+`game-assets-enhancement` is a set of instructions. It contains no ready-made pictures. It was written for fal.ai, but the owner chose a free model instead (30 December 2026). With it, Claude writes a style guide, makes each picture, cuts out the background and puts it in the game.
 
 ### Setup, once
 
-1. In Claude Code, type `/skills` and look for `game-assets-enhancement`. If it is missing, run this in a terminal:
-   ```bash
-   git clone https://github.com/adamlyttleapps/claude-skill-game-assets-enhancer.git ~/.claude/skills/game-assets-enhancement
-   ```
-2. Create a fal.ai account and add credit.
-3. Connect fal.ai:
-   ```bash
-   claude mcp add --transport http --scope user fal https://mcp.fal.ai/mcp-relay
-   ```
-4. In Claude Code, type `/mcp`, choose `fal`, then Authenticate, and sign in in the browser.
+The model is [FLUX.2 klein 4B, 4-bit](https://huggingface.co/Runpod/FLUX.2-klein-4B-mflux-4bit), with an Apache 2.0 licence. The tool that runs it is `mflux` 0.25.0. Both are on the owner's Mac (M1, 8 GB) and are not part of the game: the tool in `~/.local/share/living-chess-art`, the model (4.6 GB) in `~/.cache/huggingface`. To set them up again:
 
-The skill's README talks about an API key. fal.ai has replaced that with the browser sign-in ([current steps](https://fal.ai/docs/documentation/setting-up/mcp/claude-code)), so use the steps above.
+```bash
+mkdir -p ~/.local/share/living-chess-art && cd ~/.local/share/living-chess-art
+python3 -m venv boot && boot/bin/pip install uv
+boot/bin/uv venv --python 3.12 env && boot/bin/uv pip install --python env/bin/python mflux
+env/bin/hf download Runpod/FLUX.2-klein-4B-mflux-4bit
+```
+
+A new picture, and an edit of an approved one:
+
+```bash
+M="--model Runpod/FLUX.2-klein-4B-mflux-4bit --base-model flux2-klein-4b --low-ram --width 512 --height 512 --steps 4"
+env/bin/mflux-generate-flux2 ${=M} --prompt-file prompt.txt --seed 1 --output new.png
+env/bin/mflux-generate-flux2-edit ${=M} --image-paths rest-1.png --prompt-file change.txt --seed 1 2 --output move.png
+```
+
+A picture takes about 1 to 2 minutes. Paint one at a time and close other apps, because memory is nearly full.
 
 ### How to use the skill for this game
 
 - **Follow:** style guide first, one picture per object, one approved "anchor" picture that all others match, every animation frame edited from frame 1, all frames on one canvas with the feet at the bottom, no text in pictures.
 - **Skip:** scrolling layers, hills and props that sweep past. This is a still scene: backdrop, board, characters, frame.
 - **Add: light from above.** Code mirrors the characters, so side light would jump from one side to the other.
-- **Add: one picture set for both armies.** Paint army cloth in pure magenta (#FF00FF) and use magenta nowhere else. `npm run art` swaps it for the Dawn or Dusk colours. This idea is untested, so prove it on Pip first. If the edges look wrong, make the Dusk characters as edits of the Dawn ones (65 more pictures, about $11 to $22).
+- **Add: one picture set for both armies.** Paint army cloth in pure magenta (#FF00FF) and use magenta nowhere else. `npm run art` swaps it for the Dawn or Dusk colours. It works on Pip's resting picture, in both colours at 45 px. The model paints a darker magenta than #FF00FF, so pick the cloth by its hue, not by the exact colour.
 
-### Pictures and cost
+### Pictures
 
 | Set | Pictures |
 |---|---|
@@ -244,20 +250,20 @@ The skill's README talks about an API key. fal.ai has replaced that with the bro
 | Icons: online, friend, bot, settings | 4 |
 | **Total** | **80** |
 
-On 29 December 2026, fal.ai charged $0.15 per picture and $0.016 per cut-out. All 80 cost about $13 if each works the first time, or $27 if each needs two tries. Pip alone costs about $2 to $4.
-
-If money is tight, make only rest 1, move 4, attack 1 and defeat 1 for each character. That is 42 pictures, about $7 to $14.
+The pictures are free. Before the switch, fal.ai would have cost about $13 to $27 for all 80.
 
 ### Order
 
-1. Write `STYLE.md`.
-2. Make Pip's resting picture. This is the anchor. **The owner approves it.**
-3. Make Pip's other 10 pictures and put him in the game on a phone. **The owner approves again.**
+1. Write `STYLE.md`. Done.
+2. Make Pip's resting picture. This is the anchor. Done, and approved by the owner: `art/raw/pip/rest-1.png`, with its prompt beside it. The flat Pip he was made from is in `art/raw/pip-flat`, which the game does not use.
+3. Make Pip's other 10 pictures as edits of the anchor and put him in the game. Done, and approved by the owner on 1 January 2027.
 4. Make the resting picture of the other five. View all six side by side at 45 px and fix any that look alike.
 5. Finish one character at a time.
 6. Make the scene, effects and icons.
 
 ### Starter prompts
+
+These made the flat Pip. For the 3D look, use the prompts beside the pictures in `art/raw/pip`: `rest-1.prompt.txt` for a resting picture and `move-1.prompt.txt` for turning a flat pose into 3D.
 
 Pip's resting picture:
 
@@ -269,7 +275,13 @@ One of his walking frames, as an edit of the first walking frame:
 
 ### Files
 
-Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip/move-1.png`, about 512 px on the long edge. `npm run art` trims and recolours them, shrinks them to 256 px and packs them into `public/art/`. It will need the `sharp` package.
+Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip/move-1.png`, 512 px, each with its prompt beside it. `art.json` in the same folder says which piece it is, how tall it stands, and how wide its dark edge is, and corrects single pictures that were painted too big or small. A folder without it is skipped. `npm run art` (`scripts/art.ts`, with `sharp`) cuts the figures out, removes the ground shadow, recolours the cloth for both armies, stands them on one spot and writes `public/art/<name>.webp`.
+
+What helps with this model:
+
+- Paint a pose flat first, and then turn that picture into 3D. All ten of Pip's poses kept their pose this way, with one spear each.
+- Make at least two tries of each pose. It sometimes adds a second spear, a belt buckle or an eye patch.
+- Ask for simple poses. "Knee lifted high" became a high kick, and "helmet over his eyes" became an eye patch.
 
 ## 9. Build order
 
@@ -322,7 +334,7 @@ Originals go in `art/raw/<name>/<action>-<number>.png`, for example `art/raw/pip
 
 ### Milestone 5: Final art
 
-It can start any time after milestone 2, once fal.ai is connected.
+It can start any time after milestone 2.
 
 - [ ] The six art steps in section 8, with both approvals
 
@@ -390,6 +402,7 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | A longer line above the board wraps on a 320 px phone, and then the board moves | Keep the texts in `src/ui/statusText.ts` as short as "Checkmate! Black wins" |
 | Right after dependencies or files change, the development server may reload the page during a browser test, which then fails with "Execution context was destroyed" or a move that did not happen | Run the tests again before looking for a bug |
 | When the Mac is busy (Spotlight, iCloud), different browser tests fail each time | Look at `uptime`. If the load is far above 8, wait, or run `npm run e2e -- --workers 2` |
+| Since the painted Pip, a full browser run on the owner's Mac often fails one of the last online tests, because a page does not answer for 5 seconds. It is not always the same test, and each passes alone. The cause is not known. The version before Pip passed its one clean full run, so Pip is not ruled out. But with the processor slowed down 6 times, the game is as smooth as before and opens 0.1 seconds later. "A new version waits" also fails beside other tests in the version before Pip | Run the failed test alone. If it fails there too, it is a real bug. To look further, run both versions in full several times |
 | A cloud session has Node 22 | Download the Node 24 Linux x64 build from nodejs.org, unpack it and put its `bin` folder first on the PATH before `npm install`. Check with `node -v` |
 | In a cloud session, `npx playwright install chromium` can't download, and the Chromium already installed is older than the project's Playwright | Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run e2e`. On an ordinary computer, run `npx playwright install chromium` once and leave the variable out |
 | A cloud session's files are lost when its computer is recycled | Push to GitHub before stopping |
@@ -404,7 +417,6 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | Question | Needed before | If there is no answer |
 |---|---|---|
 | Is the fantasy cartoon cast right, or another theme? | The first picture in milestone 5 | Use section 3 |
-| How much can the art cost? | Milestone 5 | Stop after Pip and ask |
 | Should strangers be able to play each other? | Milestone 6 | Yes, through quick match |
 | What is the game's final name? | Milestone 7 | Keep the working title |
 | Should two nearby phones connect without internet? | Any time | No, not in version 1 |
@@ -429,6 +441,9 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 1 Jan 2027 | The owner approved the 3D Pip. His pictures, `npm run art` and the painted board characters went into git on the branch `painted-pip`, not on `main`, so the live game is unchanged | The resting pictures of the other five, side by side at 45 px |
+| 30 Dec 2026 | The owner chose a 3D look. Turned Pip's 11 flat pictures into 3D ones and put them in the game. `npm run art` now also removes ground shadows and adds a dark edge. Looked at a walk, a fight and a promotion at 360 × 640 | The owner approves the 3D Pip in the game. Then the resting pictures of the other five, in 3D |
+| 30 Dec 2026 | Milestone 5 begun. The owner chose a free, open-source model over fal.ai, and it runs on their Mac. Painted four Pips and tried them in both army colours, at 45 px, on both squares and mirrored. The owner chose the one with the belt and the clear spear. Then painted his other 10 pictures as edits of him, wrote `npm run art` (new development tool: `sharp`), and taught the board to show painted characters. Looked at a walk, a fight and a promotion at 360 × 640. New tests cover the pictures, and a game where the art does not load | The owner approves Pip in the game. Then the resting pictures of the other five |
 | 30 Dec 2026 | Milestone 6, last item: quick match and muting, as section 7 now describes. Tests cover pairing, nine players asking at once for 12 rounds, two who wait apart, a closed app, cancelling, muting and a browser game between two strangers. The tests found that rooms of exactly the same moment never paired, so the id now decides. Then published it. On the real server, two browsers were paired after a 32-second wait, also from two separate rooms, and never with a phone that showed another app | The owner's phone checks, and then milestone 5 or 7 |
 | 30 Dec 2026 | Milestone 6, the away sign, as section 7 now describes. On a sideways phone, this sign, "No connection" and draw offers now show; before, they were hidden there. Tests cover another app on the screen, a short break, coming back after the rival left, an older app, and a cut connection in the browser. The changed rules were tried in a throwaway Postgres. Then published it. On the real server the sign came 6 to 7 seconds after a player left, and went within 4 seconds of their return | The owner tries clocks, emotes and the away sign on two phones. Then quick match |
 | 30 Dec 2026 | Milestone 6, emotes, as section 7 now describes. A speech button beside Give up and Offer draw opens the six, and a bubble shows on both phones beside the board. Tests cover both phones, after the game, a lost connection, nonsense and too many. The new rule was tried in a throwaway Postgres: a player may speak, a stranger may not. Then published it. On the real server, emotes arrived in about a third of a second, also after the game | The owner tries clocks and emotes on two phones. Then show when the rival is away |

@@ -1,7 +1,8 @@
 import type { Color, PieceSymbol } from 'chess.js'
+import { drawPicture, sheetOf } from './paintedArt'
 
-// The six characters, drawn from simple shapes in code. Milestone 5 adds
-// painted art, one character at a time.
+// The six characters, drawn from simple shapes in code. Painted art replaces
+// them one character at a time: see paintedArt.ts.
 //
 // Each character stands in a box of 100 × 100 units, the size of one square,
 // and faces right. Its parts turn around their joints when it moves.
@@ -317,12 +318,14 @@ export function drawPiece(
   color: Color,
   size: number,
 ): void {
-  const parts = [baseOf(type), ...CHARACTERS[type]]
+  const painted = sheetOf(type) !== null
+  const parts = [baseOf(type), ...(painted ? [] : CHARACTERS[type])]
 
   context.save()
   context.scale(size / 100, size / 100)
   for (const part of parts) drawOutline(context, part, color)
   for (const part of parts) drawPart(context, part, color)
+  if (painted) drawPicture(context, type, color, 'rest-1', { x: 50, y: FEET })
   context.restore()
 }
 

@@ -1,0 +1,48 @@
+import type { PieceSymbol } from 'chess.js'
+import { describe, expect, it } from 'vitest'
+import { SHEETS, areaOf } from './paintedArt'
+import { FEET } from './pieceArt'
+import { REST, actionPose, paintedActionPose, paintedTravelPose } from './poses'
+
+const FILES = Object.keys(import.meta.glob('../../public/art/*'))
+const MOMENTS = Array.from({ length: 41 }, (_, i) => i / 40)
+const ACTIONS = ['attack', 'hurt', 'special', 'land', 'rise', 'defeat'] as const
+
+describe.each(Object.entries(SHEETS))('the painted art for %s', (type, sheet) => {
+  const piece = type as PieceSymbol
+
+  it('is in the app, and fits under the top of the board', () => {
+    expect(FILES).toContain(`../../public/art/${sheet.file}`)
+    // 100 units is one square, and the canvas ends a quarter of a square above the board
+    expect(areaOf(sheet, { x: 50, y: FEET }).y).toBeGreaterThan(-25)
+  })
+
+  it('has every picture that the poses ask for', () => {
+    expect(sheet.pictures).toContain('rest-1')
+    const poses = MOMENTS.flatMap((t) => [
+      ...[1, 1.41, 2, 7].map((squares) => paintedTravelPose(piece, t, squares)),
+      ...ACTIONS.map((action) => paintedActionPose(piece, action, t)),
+    ])
+    for (const { picture } of poses) if (picture) expect(sheet.pictures).toContain(picture)
+  })
+
+  it('uses all four walking pictures, and sets off and arrives at rest', () => {
+    const walk = MOMENTS.map((t) => paintedTravelPose(piece, t, 2).picture)
+    expect(new Set(walk.slice(1, -1)).size).toBe(4)
+    expect([walk[0], walk.at(-1)]).toEqual([undefined, undefined])
+  })
+
+  it('ends its actions the way the simple character does', () => {
+    for (const action of ['attack', 'hurt', 'land', 'rise'] as const) {
+      const end = paintedActionPose(piece, action, 1)
+      expect(end.picture).toBeUndefined()
+      expect(end.hop).toBeCloseTo(REST.hop)
+      expect(end.lean).toBeCloseTo(REST.lean)
+    }
+    expect(paintedActionPose(piece, 'defeat', 1).alpha).toBe(actionPose(piece, 'defeat', 1).alpha)
+  })
+})
+
+it('keeps a pawn on his knees until he becomes the new piece', () => {
+  expect(paintedActionPose('p', 'special', 1).picture).toBe('special-1')
+})

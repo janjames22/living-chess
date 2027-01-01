@@ -1,5 +1,5 @@
 import type { Color, PieceSymbol } from 'chess.js'
-import { drawPicture, sheetOf } from './paintedArt'
+import { drawPicture, sheetOf, type Sheet } from './paintedArt'
 
 // The six characters, drawn from simple shapes in code. Painted art replaces
 // them one character at a time: see paintedArt.ts.
@@ -311,6 +311,12 @@ export function drawPart(context: CanvasRenderingContext2D, part: Part, color: C
   for (const { x, y } of part.eyes ?? []) context.fill(new Path2D(circle(x, y, EYE)))
 }
 
+/** How much a small picture shrinks, so that a figure taller than a square keeps its head. */
+export function iconScale(sheet: Sheet | null): number {
+  const above = sheet ? Math.max(0, sheet.tall - FEET) : 0
+  return 100 / (100 + above)
+}
+
 /** Draws a character at rest into the top-left corner of a canvas, `size` pixels wide and high. */
 export function drawPiece(
   context: CanvasRenderingContext2D,
@@ -318,11 +324,16 @@ export function drawPiece(
   color: Color,
   size: number,
 ): void {
-  const painted = sheetOf(type) !== null
+  const sheet = sheetOf(type)
+  const painted = sheet !== null
   const parts = [baseOf(type), ...(painted ? [] : CHARACTERS[type])]
 
   context.save()
   context.scale(size / 100, size / 100)
+  // Shrinks towards the middle of the bottom edge, where the base stands
+  const scale = iconScale(sheet)
+  context.translate(50 * (1 - scale), 100 * (1 - scale))
+  context.scale(scale, scale)
   for (const part of parts) drawOutline(context, part, color)
   for (const part of parts) drawPart(context, part, color)
   if (painted) drawPicture(context, type, color, 'rest-1', { x: 50, y: FEET })

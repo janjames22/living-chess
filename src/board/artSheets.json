@@ -1,4 +1,28 @@
 {
+  "n": {
+    "file": "bram.webp",
+    "width": 255,
+    "height": 238,
+    "feet": {
+      "x": 118,
+      "y": 236
+    },
+    "unit": 2.3404255319148937,
+    "tall": 94,
+    "pictures": [
+      "attack-1",
+      "attack-2",
+      "attack-3",
+      "defeat-1",
+      "hurt-1",
+      "move-1",
+      "move-2",
+      "move-3",
+      "move-4",
+      "rest-1",
+      "special-1"
+    ]
+  },
   "p": {
     "file": "pip.webp",
     "width": 288,
@@ -8,6 +32,7 @@
       "y": 236
     },
     "unit": 2.75,
+    "tall": 80,
     "pictures": [
       "attack-1",
       "attack-2",

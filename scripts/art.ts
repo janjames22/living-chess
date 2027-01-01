@@ -105,7 +105,7 @@ async function pack(folder: string, settings: Settings) {
     .toFile(join(ROOT, 'public/art', file))
 
   console.log(`${file}: ${placed.length} pictures, ${info.width} × ${info.height}, ${Math.round(info.size / 1024)} kB`)
-  return { file, ...cell, feet: { x: left, y: top }, unit: REST_PIXELS / settings.height, pictures: names }
+  return { file, ...cell, feet: { x: left, y: top }, unit: REST_PIXELS / settings.height, tall: settings.height, pictures: names }
 }
 
 /** Cuts one figure out and dresses it for both armies. */

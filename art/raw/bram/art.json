@@ -1,0 +1,17 @@
+{
+  "piece": "n",
+  "height": 94,
+  "edge": 7,
+  "pictures": {
+    "move-1": { "scale": 1.2 },
+    "move-2": { "scale": 1.2 },
+    "move-3": { "scale": 1.2 },
+    "move-4": { "scale": 1.2 },
+    "attack-1": { "scale": 1.2 },
+    "attack-2": { "scale": 1.2 },
+    "attack-3": { "scale": 1.2 },
+    "hurt-1": { "scale": 1.2 },
+    "defeat-1": { "scale": 1.2 },
+    "special-1": { "scale": 1.2 }
+  }
+}

@@ -147,11 +147,21 @@ export function travelPose(piece: PieceSymbol, t: number, squares: number): Pose
 export function paintedTravelPose(piece: PieceSymbol, t: number, squares: number): Pose {
   const pose = travelPose(piece, t, squares)
   if (t <= 0 || t >= 1) return pose
+  if (piece === 'n') return paintedLeap(pose, t)
 
   // Two pictures for every step: feet apart when he is down, and together when he is up
   const steps = Math.max(1, Math.round(squares * (piece === 'p' ? 2 : 1)))
   const picture = Math.floor(wayCovered(piece, t) * steps * 2 + 0.5) % 4
   return { ...pose, picture: `move-${picture + 1}` }
+}
+
+/** One round of gallop pictures. Then the horse rears up, leaps, and comes down with its front legs first. */
+function paintedLeap(pose: Pose, t: number): Pose {
+  if (t < TAKE_OFF) {
+    return { ...pose, lean: pose.lean / 3, picture: `move-${Math.floor((t / TAKE_OFF) * 4) + 1}` }
+  }
+  const leap = (t - TAKE_OFF) / (1 - TAKE_OFF)
+  return { ...pose, lean: pose.lean / 2, picture: leap < 0.14 ? 'attack-1' : leap < 0.65 ? 'special-1' : 'attack-2' }
 }
 
 /** An action for a painted character. The picture shows the pose, so the figure itself bends less. */

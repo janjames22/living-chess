@@ -14,6 +14,8 @@ export interface Sheet {
   feet: { x: number; y: number }
   /** How many pixels make one unit, a hundredth of a square. */
   unit: number
+  /** How tall the resting figure is, in units. */
+  tall: number
   /** The pictures from left to right. */
   pictures: string[]
 }

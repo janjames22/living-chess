@@ -120,8 +120,9 @@ test.describe('playing', () => {
     await tap(page, 'e4') // it can step forward or take on d5
     await expect.poll(lit).toEqual(['d5', 'e4', 'e5'])
 
+    // g2 is not lit, but Bram is tall: when he is picked up, his head covers part of it
     await tap(page, 'g1')
-    await expect.poll(lit).toEqual(['e2', 'f3', 'g1', 'h3'])
+    await expect.poll(lit).toEqual(['e2', 'f3', 'g1', 'g2', 'h3'])
 
     await tap(page, 'g1')
     await expect.poll(lit).toEqual([])

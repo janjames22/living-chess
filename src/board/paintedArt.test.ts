@@ -1,7 +1,7 @@
 import type { PieceSymbol } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { SHEETS, areaOf } from './paintedArt'
-import { FEET } from './pieceArt'
+import { FEET, iconScale } from './pieceArt'
 import { REST, actionPose, paintedActionPose, paintedTravelPose } from './poses'
 
 const FILES = Object.keys(import.meta.glob('../../public/art/*'))
@@ -17,6 +17,12 @@ describe.each(Object.entries(SHEETS))('the painted art for %s', (type, sheet) =>
     expect(areaOf(sheet, { x: 50, y: FEET }).y).toBeGreaterThan(-25)
   })
 
+  it('keeps its head in the small pictures, such as the taken pieces', () => {
+    const scale = iconScale(sheet)
+    const head = 100 + (FEET - sheet.tall - 100) * scale
+    expect(head).toBeGreaterThanOrEqual(-0.001)
+  })
+
   it('has every picture that the poses ask for', () => {
     expect(sheet.pictures).toContain('rest-1')
     const poses = MOMENTS.flatMap((t) => [
@@ -28,7 +34,7 @@ describe.each(Object.entries(SHEETS))('the painted art for %s', (type, sheet) =>
 
   it('uses all four walking pictures, and sets off and arrives at rest', () => {
     const walk = MOMENTS.map((t) => paintedTravelPose(piece, t, 2).picture)
-    expect(new Set(walk.slice(1, -1)).size).toBe(4)
+    expect(walk).toEqual(expect.arrayContaining(['move-1', 'move-2', 'move-3', 'move-4']))
     expect([walk[0], walk.at(-1)]).toEqual([undefined, undefined])
   })
 
@@ -45,4 +51,10 @@ describe.each(Object.entries(SHEETS))('the painted art for %s', (type, sheet) =>
 
 it('keeps a pawn on his knees until he becomes the new piece', () => {
   expect(paintedActionPose('p', 'special', 1).picture).toBe('special-1')
+})
+
+it('shows the knight rearing up, leaping and coming down', () => {
+  expect(paintedTravelPose('n', 0.35, 2.24).picture).toBe('attack-1')
+  expect(paintedTravelPose('n', 0.5, 2.24).picture).toBe('special-1')
+  expect(paintedTravelPose('n', 0.95, 2.24).picture).toBe('attack-2')
 })

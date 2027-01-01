@@ -18,11 +18,15 @@ interface Settings {
   shadow?: number
   /** The smallest white spot, in pixels, that is a hole in the lower half. Higher for shiny armour. */
   hole?: number
+  /** The same for the upper half. It must stay above the size of the whites of the eyes. */
+  gap?: number
+  /** The figure carries a lantern. Its yellow glass gets the army's light, and the game is told where it is. */
+  lantern?: boolean
   /**
    * Corrections by eye: `scale` for a figure painted too big or small, `right` moves it, in
-   * original pixels. `shadow` and `hole` replace the ones above for this picture.
+   * original pixels. `shadow`, `hole` and `gap` replace the ones above for this picture.
    */
-  pictures?: Record<string, { scale?: number; right?: number; shadow?: number; hole?: number }>
+  pictures?: Record<string, { scale?: number; right?: number; shadow?: number; hole?: number; gap?: number }>
 }
 
 interface Figure {
@@ -33,13 +37,15 @@ interface Figure {
   /** Where it stands, from its left edge. */
   footX: number
   scale: number
+  /** The middle of the lantern's glass, from the top left corner. */
+  lantern?: { x: number; y: number }
 }
 
 const ROOT = join(import.meta.dirname, '..')
 const RAW = join(ROOT, 'art/raw')
 const ARMIES = [
-  { cloth: [0xe3, 0xa7, 0x2f], edge: [0x4a, 0x2f, 0x17] }, // Dawn, White
-  { cloth: [0xa8, 0x8a, 0xf2], edge: [0x17, 0x12, 0x2f] }, // Dusk, Black
+  { cloth: [0xe3, 0xa7, 0x2f], edge: [0x4a, 0x2f, 0x17], light: [0xff, 0xe2, 0x7a] }, // Dawn, White
+  { cloth: [0xa8, 0x8a, 0xf2], edge: [0x17, 0x12, 0x2f], light: [0xb8, 0xff, 0xf1] }, // Dusk, Black
 ]
 const REST_PIXELS = 220 // the resting figure on the sheet, sharp enough for a tablet
 const GAP = 2
@@ -107,15 +113,25 @@ async function pack(folder: string, settings: Settings) {
     .webp({ quality: 88, alphaQuality: 95, effort: 6 })
     .toFile(join(ROOT, 'public/art', file))
 
+  const unit = REST_PIXELS / settings.height
+  const round = (pixels: number) => Math.round((pixels / unit) * 10) / 10
+  const lantern = Object.fromEntries(
+    figures.flatMap(({ name, lantern, footX, height, scale }) =>
+      lantern
+        ? [[name, { x: round((lantern.x - footX) * scale * shrink), y: round((lantern.y - height) * scale * shrink) }]]
+        : [],
+    ),
+  )
+
   console.log(`${file}: ${placed.length} pictures, ${info.width} × ${info.height}, ${Math.round(info.size / 1024)} kB`)
-  return { file, ...cell, feet: { x: left, y: top }, unit: REST_PIXELS / settings.height, tall: settings.height, pictures: names }
+  return { file, ...cell, feet: { x: left, y: top }, unit, tall: settings.height, pictures: names, ...(settings.lantern && { lantern }) }
 }
 
 /** Cuts one figure out and dresses it for both armies. */
 async function cutOut(file: string, name: string, settings: Settings): Promise<Figure> {
   const { edge = 0 } = settings
   const { scale = 1, right: moved = 0, ...own } = settings.pictures?.[name] ?? {}
-  const { shadow = SHADOW.light, hole = HOLE.below } = { ...settings, ...own }
+  const { shadow = SHADOW.light, hole = HOLE.below, gap = HOLE.above } = { ...settings, ...own }
   const room = edge + 2 // around the picture, for the edge
   const { data, info } = await sharp(file)
     .removeAlpha()
@@ -123,7 +139,7 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
     .raw()
     .toBuffer({ resolveWithObject: true })
   const { width, height } = info
-  const alpha = await soften(findFigure(data, width, height, shadow, hole), width, height)
+  const alpha = await soften(findFigure(data, width, height, shadow, hole, gap), width, height)
 
   const outline = grow(alpha, width, edge)
 
@@ -138,6 +154,7 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
   }
 
   const { cloth, middle, bright } = findCloth(data, alpha, width)
+  const glass = settings.lantern ? findGlass(data, alpha, width) : null
   const area = { left, top, width: right - left, height: bottom - top }
   const armies = await Promise.all(
     ARMIES.map((army) => {
@@ -145,7 +162,11 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
       for (let i = 0; i < width * height; i++) {
         const light = Math.max(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]) / bright
         for (let c = 0; c < 3; c++) {
-          const own = cloth[i] ? Math.min(255, army.cloth[c] * Math.min(light, 1.25)) : data[i * 3 + c]
+          const own = cloth[i]
+            ? Math.min(255, army.cloth[c] * Math.min(light, 1.25))
+            : glass?.pixels[i]
+              ? army.light[c] * Math.min(1, Math.max(data[i * 3], data[i * 3 + 1]) / 255)
+              : data[i * 3 + c]
           const share = edge ? alpha[i] / 255 : 1 // the edge shows where the figure is thin
           pixels[i * 4 + c] = own * share + army.edge[c] * (1 - share)
         }
@@ -155,11 +176,19 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
     }),
   )
 
-  return { name, armies, width: area.width, height: area.height, footX: middle - left - moved, scale }
+  return {
+    name,
+    armies,
+    width: area.width,
+    height: area.height,
+    footX: middle - left - moved,
+    scale,
+    ...(glass && { lantern: { x: glass.x - left, y: glass.y - top } }),
+  }
 }
 
 /** 255 where the figure is and 0 on the background, also in holes such as between spear and arm. */
-function findFigure(data: Buffer, width: number, height: number, shadow: number, below: number): Buffer {
+function findFigure(data: Buffer, width: number, height: number, shadow: number, below: number, above: number): Buffer {
   const figure = Buffer.alloc(width * height, 255)
   const seen = new Uint8Array(width * height)
   const whiteness = (i: number) => Math.min(data[i * 3], data[i * 3 + 1], data[i * 3 + 2])
@@ -194,7 +223,7 @@ function findFigure(data: Buffer, width: number, height: number, shadow: number,
   for (let i = 0; i < seen.length; i++) {
     if (seen[i] || whiteness(i) < HOLE.white) continue
     const hole = flood(i, HOLE.white)
-    const least = i > seen.length / 2 ? below : HOLE.above
+    const least = i > seen.length / 2 ? below : above
     if (hole.length >= least) for (const p of hole) figure[p] = 0
   }
   removeSpecks(figure, width)
@@ -268,4 +297,37 @@ function findCloth(data: Buffer, alpha: Buffer, width: number) {
   if (lights.length === 0) throw new Error('No magenta cloth in the picture')
   lights.sort((a, b) => a - b)
   return { cloth, middle: Math.round(sum / lights.length), bright: lights[Math.floor(lights.length * 0.6)] }
+}
+
+/** Finds the lantern's glass: the largest patch of strong, light yellow. Light on skin makes small ones. */
+function findGlass(data: Buffer, alpha: Buffer, width: number) {
+  const isYellow = (i: number) => {
+    const [r, g, b] = [data[i * 3], data[i * 3 + 1], data[i * 3 + 2]]
+    return alpha[i] > 0 && r >= 170 && g >= r * 0.62 && b <= g * 0.72
+  }
+  const seen = new Uint8Array(alpha.length)
+  let largest: number[] = []
+  for (let start = 0; start < alpha.length; start++) {
+    if (seen[start] || !isYellow(start)) continue
+    const patch = [start]
+    seen[start] = 1
+    for (let n = 0; n < patch.length; n++) {
+      for (const next of [patch[n] - 1, patch[n] + 1, patch[n] - width, patch[n] + width]) {
+        if (seen[next] || !isYellow(next)) continue
+        seen[next] = 1
+        patch.push(next)
+      }
+    }
+    if (patch.length > largest.length) largest = patch
+  }
+  if (largest.length === 0) throw new Error('No yellow lantern in the picture')
+
+  const pixels = new Uint8Array(alpha.length)
+  let [x, y] = [0, 0]
+  for (const i of largest) {
+    pixels[i] = 1
+    x += i % width
+    y += Math.floor(i / width)
+  }
+  return { pixels, x: x / largest.length, y: y / largest.length }
 }

@@ -18,6 +18,8 @@ export interface Sheet {
   tall: number
   /** The pictures from left to right. */
   pictures: string[]
+  /** Where the lantern shines in every picture, in units from the feet. Only for Orla. */
+  lantern?: Record<string, { x: number; y: number }>
 }
 
 const LONGEST_WAIT_MS = 8000
@@ -43,6 +45,11 @@ export async function loadArt(): Promise<void> {
 /** The sheet of a piece, if it has painted art that is ready to draw. */
 export function sheetOf(type: PieceSymbol): Sheet | null {
   return images.has(type) ? (SHEETS[type] ?? null) : null
+}
+
+/** Where the lantern shines in a picture, in units from the feet. Null without painted art. */
+export function paintedLantern(type: PieceSymbol, picture = 'rest-1'): { x: number; y: number } | null {
+  return sheetOf(type)?.lantern?.[picture] ?? null
 }
 
 /** The area a picture covers, in units, when its feet stand on `feet`. */

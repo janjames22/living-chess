@@ -66,3 +66,15 @@ it('has the queen facing her rival when the slash lands, and pointing her blade 
   expect(paintedActionPose('q', 'attack', 0.17).width).toBeLessThan(0)
   expect(paintedActionPose('q', 'special', 0.5).picture).toBe('special-1')
 })
+
+it('knows where the sage holds her lantern, in front of her when the bolt flies', () => {
+  const { lantern = {}, pictures } = SHEETS.b!
+  expect(Object.keys(lantern)).toEqual(pictures)
+  const throwing = paintedActionPose('b', 'attack', 200 / 450).picture!
+  expect(lantern[throwing].x).toBeGreaterThan(20)
+  for (const { y } of Object.values(lantern)) expect(y).toBeLessThan(-30)
+  for (const t of MOMENTS) {
+    const { picture } = paintedTravelPose('b', t, 4)
+    if (picture) expect(lantern[picture].x).toBeGreaterThan(0) // it never jumps behind her
+  }
+})

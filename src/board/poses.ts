@@ -150,10 +150,12 @@ export function paintedTravelPose(piece: PieceSymbol, t: number, squares: number
   if (piece === 'n') return paintedLeap(pose, t)
 
   // Two pictures for every step: feet apart when he is down, and together when he is up
-  // Vesna is so fast that more steps would only flicker, and she leans in her pictures already
-  const steps = piece === 'q' ? Math.max(2, Math.round(squares / 2)) : Math.max(1, Math.round(squares * (piece === 'p' ? 2 : 1)))
+  // Vesna is so fast that more steps would only flicker, and she leans in her pictures already.
+  // Orla takes no steps: her pictures show her robe swaying, which is slower
+  const sways = piece === 'q' || piece === 'b'
+  const steps = sways ? Math.max(2, Math.round(squares / 2)) : Math.max(1, Math.round(squares * (piece === 'p' ? 2 : 1)))
   const picture = Math.floor(wayCovered(piece, t) * steps * 2 + 0.5) % 4
-  return { ...pose, lean: piece === 'q' ? pose.lean / 3 : pose.lean, picture: `move-${picture + 1}` }
+  return { ...pose, lean: sways ? pose.lean / 3 : pose.lean, picture: `move-${picture + 1}` }
 }
 
 /** One round of gallop pictures. Then the horse rears up, leaps, and comes down with its front legs first. */

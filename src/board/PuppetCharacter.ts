@@ -2,7 +2,7 @@ import type { Color, PieceSymbol, Square } from 'chess.js'
 import Phaser from 'phaser'
 import type { Action, CharacterView, Route } from './CharacterView'
 import { CHARACTER_TEXTURE, feetOrigin, frameName, originOf, pictureName } from './characterTextures'
-import { sheetOf } from './paintedArt'
+import { paintedLantern, sheetOf } from './paintedArt'
 import { CHARACTERS, FEET, baseOf, type Part } from './pieceArt'
 import {
   ACTION_MS,
@@ -198,6 +198,13 @@ export class PuppetCharacter implements CharacterView {
   /** The tip of the raised hand: Orla's lantern. */
   get lantern(): Point {
     const unit = this.size / 100
+    const painted = paintedLantern(this.type, this.pose.picture)
+    if (painted) {
+      return {
+        x: this.root.x + painted.x * unit * this.side,
+        y: this.root.y + this.body.y + (FEET - 100 + painted.y) * unit,
+      }
+    }
     return {
       x: this.root.x + (LANTERN.x - 50) * unit * this.side,
       y: this.root.y + this.body.y + (LANTERN.y - 100) * unit,
@@ -279,6 +286,8 @@ export class PuppetCharacter implements CharacterView {
       layer.angle = pose.lean * this.side
       layer.setScale(pose.width * this.side, pose.height)
     }
+    const light = this.glow && paintedLantern(this.type, pose.picture)
+    if (light) this.glow?.setPosition(light.x * unit, light.y * unit)
     for (const { part, images } of this.parts) {
       const { turn = 0, x = 0, y = 0 } = pose.parts[part.name] ?? {}
       const joint = this.offsetOf(part.joint, { x: 50, y: FEET })

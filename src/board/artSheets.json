@@ -1,4 +1,29 @@
 {
+  "k": {
+    "file": "aldric.webp",
+    "width": 273,
+    "height": 227,
+    "feet": {
+      "x": 125,
+      "y": 225
+    },
+    "unit": 2.156862745098039,
+    "tall": 102,
+    "pictures": [
+      "attack-1",
+      "attack-2",
+      "attack-3",
+      "defeat-1",
+      "hurt-1",
+      "move-1",
+      "move-2",
+      "move-3",
+      "move-4",
+      "rest-1",
+      "special-1",
+      "special-2"
+    ]
+  },
   "n": {
     "file": "bram.webp",
     "width": 255,

@@ -7,6 +7,7 @@ import { CHARACTERS, FEET, baseOf, type Part } from './pieceArt'
 import {
   ACTION_MS,
   BEATEN,
+  PAINTED_BEATEN,
   REST,
   actionPose,
   paintedActionPose,
@@ -165,7 +166,8 @@ export class PuppetCharacter implements CharacterView {
   /** How the character looks between moves: Orla's lantern on her turn, or a beaten king. */
   dress({ glowing, beaten }: { glowing: boolean; beaten: boolean }): void {
     this.glow?.setVisible(glowing)
-    const resting = beaten && this.type === 'k' ? BEATEN : REST
+    const kneeling = this.painted ? PAINTED_BEATEN : BEATEN
+    const resting = beaten && this.type === 'k' ? kneeling : REST
     if (resting === this.resting) return
     this.resting = resting
     if (!this.playing) this.apply(resting)

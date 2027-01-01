@@ -191,8 +191,15 @@ export function paintedActionPose(piece: PieceSymbol, action: Exclude<Action, 'm
       if (piece === 'q') return { ...pose, lean: pose.lean / 4, picture: t > 0.12 && t < 0.88 ? 'special-1' : undefined }
       // Dolm's picture has the shield in it, and he plants it as he leans in
       if (piece === 'r') return { ...pose, picture: t > 0.12 && t < 0.88 ? 'special-1' : undefined }
+      if (piece === 'k') return { ...pose, lean: pose.lean / 3, picture: t > 0.12 && t < 0.88 ? 'special-1' : undefined }
       // The pawn stays on his knees until he becomes the new piece
       return piece === 'p' && t > 0.3 ? { ...REST, picture: 'special-1' } : pose
+    case 'yield': {
+      // He clutches his crown once more, then sinks to his knees and puts it down
+      if (t < 0.4) return { ...REST, picture: t > 0.08 ? 'special-1' : undefined }
+      const settling = Math.sin(smooth((t - 0.4) / 0.35) * Math.PI)
+      return { ...PAINTED_BEATEN, width: 1 + settling * 0.05, height: 1 - settling * 0.08 }
+    }
     default:
       return pose
   }
@@ -200,6 +207,7 @@ export function paintedActionPose(piece: PieceSymbol, action: Exclude<Action, 'm
 
 /** How a king stands who has lost: on his knees, with his crown on the ground. */
 export const BEATEN: Pose = yieldPose(1)
+export const PAINTED_BEATEN: Pose = { ...REST, picture: 'special-2' }
 
 /** The pose at time `t` of an action. Defeat and yield end as they are, the others at rest. */
 export function actionPose(piece: PieceSymbol, action: Exclude<Action, 'move'>, t: number): Pose {

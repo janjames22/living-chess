@@ -2,7 +2,7 @@ import type { PieceSymbol } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { SHEETS, areaOf } from './paintedArt'
 import { FEET, iconScale } from './pieceArt'
-import { REST, actionPose, paintedActionPose, paintedTravelPose } from './poses'
+import { PAINTED_BEATEN, REST, actionPose, paintedActionPose, paintedTravelPose } from './poses'
 
 const FILES = Object.keys(import.meta.glob('../../public/art/*'))
 const MOMENTS = Array.from({ length: 41 }, (_, i) => i / 40)
@@ -83,4 +83,22 @@ it('shows the rook with his shield when he castles, and charging when his blow l
   expect(paintedActionPose('r', 'special', 0.5).picture).toBe('special-1')
   expect(paintedActionPose('r', 'special', 1).picture).toBeUndefined()
   expect(paintedActionPose('r', 'attack', 200 / 450).picture).toBe('attack-2')
+})
+
+it('shows the king clutching his crown in check, and on his knees without it once he has lost', () => {
+  const { pictures } = SHEETS.k!
+  expect(paintedActionPose('k', 'special', 0.5).picture).toBe('special-1')
+  expect(paintedActionPose('k', 'special', 1).picture).toBeUndefined()
+
+  for (const t of MOMENTS) {
+    const { picture = 'rest-1' } = paintedActionPose('k', 'yield', t)
+    expect(pictures).toContain(picture)
+  }
+  expect(paintedActionPose('k', 'yield', 0).picture).toBeUndefined()
+  // He stays like this after the animation, and after a reload
+  const end = paintedActionPose('k', 'yield', 1)
+  expect(end.picture).toBe('special-2')
+  expect(end.height).toBeCloseTo(PAINTED_BEATEN.height)
+  expect(end.width).toBeCloseTo(PAINTED_BEATEN.width)
+  expect(PAINTED_BEATEN.picture).toBe('special-2')
 })

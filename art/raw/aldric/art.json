@@ -1,0 +1,18 @@
+{
+  "piece": "k",
+  "height": 102,
+  "edge": 7,
+  "pictures": {
+    "move-1": { "scale": 1.05, "right": -25 },
+    "move-2": { "scale": 1.05, "right": -13 },
+    "move-3": { "scale": 1.19, "right": -58 },
+    "move-4": { "scale": 1.18, "right": -10 },
+    "attack-1": { "scale": 1.08, "right": 13 },
+    "attack-2": { "scale": 1.04, "right": -30 },
+    "attack-3": { "scale": 1.17, "right": 5 },
+    "hurt-1": { "scale": 1.08, "right": 10 },
+    "defeat-1": { "scale": 1.08, "right": -66 },
+    "special-1": { "scale": 1.03, "right": 4 },
+    "special-2": { "scale": 0.98, "right": -108 }
+  }
+}

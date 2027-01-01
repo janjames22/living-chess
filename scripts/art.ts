@@ -18,8 +18,11 @@ interface Settings {
   shadow?: number
   /** The smallest white spot, in pixels, that is a hole in the lower half. Higher for shiny armour. */
   hole?: number
-  /** Corrections by eye: `scale` for a figure painted too big or small, `right` moves it, in original pixels. */
-  pictures?: Record<string, { scale?: number; right?: number }>
+  /**
+   * Corrections by eye: `scale` for a figure painted too big or small, `right` moves it, in
+   * original pixels. `shadow` and `hole` replace the ones above for this picture.
+   */
+  pictures?: Record<string, { scale?: number; right?: number; shadow?: number; hole?: number }>
 }
 
 interface Figure {
@@ -110,7 +113,9 @@ async function pack(folder: string, settings: Settings) {
 
 /** Cuts one figure out and dresses it for both armies. */
 async function cutOut(file: string, name: string, settings: Settings): Promise<Figure> {
-  const { edge = 0, shadow = SHADOW.light, hole = HOLE.below } = settings
+  const { edge = 0 } = settings
+  const { scale = 1, right: moved = 0, ...own } = settings.pictures?.[name] ?? {}
+  const { shadow = SHADOW.light, hole = HOLE.below } = { ...settings, ...own }
   const room = edge + 2 // around the picture, for the edge
   const { data, info } = await sharp(file)
     .removeAlpha()
@@ -150,7 +155,6 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
     }),
   )
 
-  const { scale = 1, right: moved = 0 } = settings.pictures?.[name] ?? {}
   return { name, armies, width: area.width, height: area.height, footX: middle - left - moved, scale }
 }
 

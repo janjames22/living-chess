@@ -58,3 +58,11 @@ it('shows the knight rearing up, leaping and coming down', () => {
   expect(paintedTravelPose('n', 0.5, 2.24).picture).toBe('special-1')
   expect(paintedTravelPose('n', 0.95, 2.24).picture).toBe('attack-2')
 })
+
+it('has the queen facing her rival when the slash lands, and pointing her blade to give check', () => {
+  for (const t of [0.36, 0.44, 0.6]) {
+    expect(paintedActionPose('q', 'attack', t)).toMatchObject({ picture: 'attack-2', width: 1 })
+  }
+  expect(paintedActionPose('q', 'attack', 0.17).width).toBeLessThan(0)
+  expect(paintedActionPose('q', 'special', 0.5).picture).toBe('special-1')
+})

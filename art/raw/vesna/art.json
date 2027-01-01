@@ -1,0 +1,18 @@
+{
+  "piece": "q",
+  "height": 98,
+  "edge": 7,
+  "hole": 300,
+  "pictures": {
+    "move-1": { "scale": 1.2 },
+    "move-2": { "scale": 1.12, "shadow": 160, "hole": 12 },
+    "move-3": { "scale": 1.2 },
+    "move-4": { "scale": 1.2, "shadow": 160 },
+    "attack-1": { "scale": 1.2 },
+    "attack-2": { "scale": 1.2 },
+    "attack-3": { "scale": 1.2, "shadow": 160 },
+    "hurt-1": { "scale": 1.2 },
+    "defeat-1": { "scale": 1.2, "shadow": 160 },
+    "special-1": { "scale": 1.2 }
+  }
+}

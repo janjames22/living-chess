@@ -46,5 +46,29 @@
       "rest-1",
       "special-1"
     ]
+  },
+  "q": {
+    "file": "vesna.webp",
+    "width": 309,
+    "height": 237,
+    "feet": {
+      "x": 132,
+      "y": 235
+    },
+    "unit": 2.2448979591836733,
+    "tall": 98,
+    "pictures": [
+      "attack-1",
+      "attack-2",
+      "attack-3",
+      "defeat-1",
+      "hurt-1",
+      "move-1",
+      "move-2",
+      "move-3",
+      "move-4",
+      "rest-1",
+      "special-1"
+    ]
   }
 }

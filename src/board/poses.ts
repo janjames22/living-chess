@@ -150,9 +150,10 @@ export function paintedTravelPose(piece: PieceSymbol, t: number, squares: number
   if (piece === 'n') return paintedLeap(pose, t)
 
   // Two pictures for every step: feet apart when he is down, and together when he is up
-  const steps = Math.max(1, Math.round(squares * (piece === 'p' ? 2 : 1)))
+  // Vesna is so fast that more steps would only flicker, and she leans in her pictures already
+  const steps = piece === 'q' ? Math.max(2, Math.round(squares / 2)) : Math.max(1, Math.round(squares * (piece === 'p' ? 2 : 1)))
   const picture = Math.floor(wayCovered(piece, t) * steps * 2 + 0.5) % 4
-  return { ...pose, picture: `move-${picture + 1}` }
+  return { ...pose, lean: piece === 'q' ? pose.lean / 3 : pose.lean, picture: `move-${picture + 1}` }
 }
 
 /** One round of gallop pictures. Then the horse rears up, leaps, and comes down with its front legs first. */
@@ -170,7 +171,9 @@ export function paintedActionPose(piece: PieceSymbol, action: Exclude<Action, 'm
   switch (action) {
     case 'attack': {
       const picture = t < 0.35 ? 'attack-1' : t < 0.65 ? 'attack-2' : 'attack-3'
-      return { ...pose, lean: pose.lean / 3, picture: t <= 0 || t > 0.9 ? undefined : picture }
+      // Vesna spins while she winds up, so that she faces her rival when the slash lands
+      const width = piece === 'q' ? Math.cos(smooth(t / 0.35) * 2 * Math.PI) : pose.width
+      return { ...pose, width, lean: pose.lean / 3, picture: t <= 0 || t > 0.9 ? undefined : picture }
     }
     case 'hurt':
       return { ...pose, lean: pose.lean / 2, picture: t <= 0 || t >= 1 ? undefined : 'hurt-1' }
@@ -183,6 +186,7 @@ export function paintedActionPose(piece: PieceSymbol, action: Exclude<Action, 'm
         picture: t < 0.35 ? 'hurt-1' : 'defeat-1',
       }
     case 'special':
+      if (piece === 'q') return { ...pose, lean: pose.lean / 4, picture: t > 0.12 && t < 0.88 ? 'special-1' : undefined }
       // The pawn stays on his knees until he becomes the new piece
       return piece === 'p' && t > 0.3 ? { ...REST, picture: 'special-1' } : pose
     default:

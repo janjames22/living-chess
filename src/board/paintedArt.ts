@@ -1,4 +1,5 @@
 import type { Color, PieceSymbol } from 'chess.js'
+import type Phaser from 'phaser'
 import sheets from './artSheets.json'
 
 // The painted characters. `npm run art` makes the picture sheets and
@@ -33,6 +34,21 @@ export const BOARD_ART = {
   dark: 'scene-square-dark.webp',
   rim: 'scene-rim.webp',
 }
+/** The effects from left to right, and how wide each one is on the board, in squares. `npm run art` draws them in this order. */
+export const EFFECTS = { dust: 0.3, puff: 1.15, spark: 0.85, slash: 1.1, 'bolt-w': 0.75, 'bolt-b': 0.75 }
+export type EffectPicture = keyof typeof EFFECTS
+export const EFFECTS_FILE = 'effects.webp'
+export const EFFECTS_TEXTURE = 'effects'
+let effectsImage: HTMLImageElement | null = null
+
+/** The pictures in the menus. Loaded with the rest, so that opening a menu needs no network. */
+export const ICON_NAMES = ['online', 'friend', 'bot', 'settings'] as const
+export const iconFile = (name: (typeof ICON_NAMES)[number]) => `icon-${name}.webp`
+const icons = new Map<string, string>()
+
+/** An icon's picture, kept in memory because the browser asks the network again for a file. Missing if it did not load. */
+export const iconUrl = (name: (typeof ICON_NAMES)[number]) => icons.get(name)
+
 type BoardImages = Record<keyof typeof BOARD_ART, HTMLImageElement>
 let boardImages: BoardImages | null = null
 
@@ -40,6 +56,7 @@ let boardImages: BoardImages | null = null
 export async function loadArt(): Promise<void> {
   const loaded = new Map<PieceSymbol, HTMLImageElement>()
   let board: BoardImages | null = null
+  let effects: HTMLImageElement | null = null
   const all = Promise.allSettled([
     ...Object.entries(SHEETS).map(async ([type, { file }]) => {
       loaded.set(type as PieceSymbol, await load(file))
@@ -48,10 +65,18 @@ export async function loadArt(): Promise<void> {
     Promise.all([load(BOARD_ART.light), load(BOARD_ART.dark), load(BOARD_ART.rim)]).then(([light, dark, rim]) => {
       board = { light, dark, rim }
     }),
+    ...ICON_NAMES.map(async (name) => {
+      const answer = await fetch(`${import.meta.env.BASE_URL}art/${iconFile(name)}`)
+      if (answer.ok) icons.set(name, URL.createObjectURL(await answer.blob()))
+    }),
+    load(EFFECTS_FILE).then((image) => {
+      effects = image
+    }),
   ])
   await Promise.race([all, new Promise((resolve) => setTimeout(resolve, LONGEST_WAIT_MS))])
   for (const [type, image] of loaded) images.set(type, image)
   boardImages = board
+  effectsImage = effects
 }
 
 async function load(file: string): Promise<HTMLImageElement> {
@@ -98,6 +123,29 @@ export function drawPaintedBoard(context: CanvasRenderingContext2D, square: numb
     }
   }
   return true
+}
+
+/** Draws the effects at the size they are shown, one frame each. Without their art, there is no such texture. */
+export function drawEffectsTexture(textures: Phaser.Textures.TextureManager, square: number): void {
+  if (textures.exists(EFFECTS_TEXTURE)) textures.remove(EFFECTS_TEXTURE)
+  if (!effectsImage) return
+
+  const cell = effectsImage.height
+  const entries = Object.entries(EFFECTS)
+  const sides = entries.map(([, squares]) => Math.max(1, Math.ceil(squares * square)))
+  const gap = 2
+  const width = sides.reduce((sum, side) => sum + side + gap, 0)
+  const texture = textures.createCanvas(EFFECTS_TEXTURE, width, Math.max(...sides))
+  if (!texture) return
+
+  texture.context.imageSmoothingQuality = 'high'
+  let x = 0
+  entries.forEach(([name], i) => {
+    texture.context.drawImage(effectsImage!, i * cell, 0, cell, cell, x, 0, sides[i], sides[i])
+    texture.add(name, 0, x, 0, sides[i], sides[i])
+    x += sides[i] + gap
+  })
+  texture.refresh()
 }
 
 /** The sheet of a piece, if it has painted art that is ready to draw. */

@@ -27,7 +27,10 @@ export function startBoard(
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    transparent: true, // the backdrop in index.css shines through beside the board
+    // Beside the board the backdrop in index.css shines through. On a phone the board and
+    // its rim fill the canvas, and a solid one is a fifth faster to draw without a graphics chip
+    transparent: start.width > start.height,
+    backgroundColor: start.width > start.height ? undefined : '#141c36',
     banner: false,
     scale: {
       mode: Phaser.Scale.NONE,

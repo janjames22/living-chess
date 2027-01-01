@@ -14,6 +14,7 @@ export type Effect =
   | 'dust' // a little, at the feet
   | 'puff' // a big cloud, where a captured character stood
   | 'hit' // a flash where a blow lands
+  | 'slash' // the streak of Vesna's blade
   | 'light' // a glowing dot that Orla leaves behind
   | 'burst' // rays of light, for a promotion
   | 'afterimage' // a fading copy of the character
@@ -151,6 +152,7 @@ function fight({ piece, from, to }: MoveEvent, rivalOn: Square, add: Add): numbe
     hit += BOLT_MS
   }
   add(hit, 160, { do: 'effect', effect: 'hit', on: 'rival' })
+  if (piece === 'q') add(hit - 40, 200, { do: 'effect', effect: 'slash', on: 'mover' })
   if (piece === 'r') add(hit, 120, { do: 'effect', effect: 'shake', on: 'mover' })
   fall(hit, add)
 

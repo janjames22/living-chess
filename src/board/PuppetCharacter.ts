@@ -192,6 +192,10 @@ export class PuppetCharacter implements CharacterView {
     return { x: this.root.x, y: this.root.y }
   }
 
+  get facesRight(): boolean {
+    return this.side > 0
+  }
+
   /** The middle of the figure, where a blow lands. */
   get heart(): Point {
     return { x: this.root.x, y: this.root.y + this.body.y - this.size * 0.45 }

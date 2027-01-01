@@ -30,7 +30,9 @@ test.afterAll(() => server.close())
 test.beforeEach(() => {
   problems = []
 })
-test.afterEach(() => {
+test.afterEach(async ({ browser }) => {
+  // Phones that stay open go on drawing, and slow the next test down
+  for (const phone of browser.contexts()) await phone.close()
   expect(problems).toEqual([])
 })
 
@@ -278,4 +280,12 @@ test('friend and bot games send nothing to the server', async ({ browser }) => {
   await open(page)
   await play(page, new Chess(), 'e2e4 e7e5')
   expect(requests.filter((url) => url.includes('supabase'))).toEqual([])
+
+  // Nothing at all after the start, not even a picture for a menu
+  requests.length = 0
+  await page.getByRole('button', { name: 'New game' }).click()
+  await page.getByRole('dialog', { name: 'New game' }).getByRole('radio', { name: 'The bot' }).tap()
+  await expect(page.locator('.segment .art-icon')).toHaveCount(3)
+  await page.waitForTimeout(300)
+  expect(requests.filter((url) => !url.startsWith('blob:'))).toEqual([]) // a blob is in memory already
 })

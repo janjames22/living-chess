@@ -471,6 +471,16 @@ button.primary {
   outline-offset: 2px;
 }
 
+/* Who you play against: a picture above the word */
+.segment:has(.art-icon) {
+  gap: 2px;
+  padding: 6px 0 4px;
+}
+
+.art-icon {
+  display: block;
+}
+
 /* The whole segment is the button. The small circle is still there for the keyboard */
 .segment input {
   position: absolute;

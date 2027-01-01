@@ -93,6 +93,15 @@ describe('a capture', () => {
 describe('the speed', () => {
   const fight = () => sceneOf('e2e4 d7d5 e4d5')
 
+  it('shows the streak of the blade only when the queen strikes, as the blow lands', () => {
+    expect(effects(fight().cues, 'slash')).toHaveLength(0)
+    const { cues } = sceneOf('e2e4 d7d5 e4d5 d8d5')
+    const [slash] = effects(cues, 'slash')
+    const [hit] = effects(cues, 'hit')
+    expect(slash.at).toBeLessThan(hit.at)
+    expect(slash.at + slash.ms).toBeGreaterThan(hit.at)
+  })
+
   it('Quick is the same scene in half the time, without the close-up', () => {
     const { event, king, cues } = fight()
     const quick = sceneFor(event, king, 'quick')

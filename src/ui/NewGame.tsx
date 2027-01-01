@@ -3,6 +3,7 @@ import { useStore } from 'zustand'
 import type { Game } from '../core/game'
 import { LEVELS, type Level, type Match, type Rival, type Setup } from '../core/match'
 import type { Online } from '../online/onlineGame'
+import { ArtIcon } from './ArtIcon'
 import { Choice } from './Choice'
 import { Dialog } from './Dialog'
 import { OnlineDoor } from './OnlineDoor'
@@ -42,9 +43,9 @@ export function NewGame({ game, match, online, first, onClose }: Props) {
       <Choice
         legend="Play against"
         options={[
-          { value: 'friend' as const, label: 'A friend' },
-          ...(online ? [{ value: 'online' as const, label: 'Online' }] : []),
-          { value: 'bot' as const, label: 'The bot' },
+          { value: 'friend' as const, label: <><ArtIcon name="friend" size={36} />A friend</> },
+          ...(online ? [{ value: 'online' as const, label: <><ArtIcon name="online" size={36} />Online</> }] : []),
+          { value: 'bot' as const, label: <><ArtIcon name="bot" size={36} />The bot</> },
         ]}
         value={setup.rival}
         onChange={(rival) => change({ rival })}

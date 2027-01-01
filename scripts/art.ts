@@ -59,6 +59,8 @@ const SPECK = 400 // anything smaller that is not joined to the figure is a left
 const HOLE = { white: 240, above: 1200, below: 12 }
 
 const TILES = { 'square-light': [0xee, 0xdc, 0xb3], 'square-dark': [0xa9, 0x7a, 0x52] }
+const EFFECT = 256 // one effect's side, in pixels
+const BOLT = { left: 89, top: 60, width: 380, height: 380 } // the ball is in the middle
 const BEAM = { left: 200, top: 28, width: 400, height: 198 } // from one brass strip to the other
 
 const sheets: Record<string, object> = {}
@@ -70,6 +72,8 @@ for (const folder of readdirSync(RAW).sort()) {
 }
 writeFileSync(join(ROOT, 'src/board/artSheets.json'), `${JSON.stringify(sheets, null, 2)}\n`)
 await makeScene()
+await makeEffects()
+await makeIcons()
 
 /** The board's tiles and rim, the backdrop and the two props: one file each, public/art/scene-<name>.webp. */
 async function makeScene(): Promise<void> {
@@ -107,27 +111,116 @@ async function makeScene(): Promise<void> {
 
   // The fire bowl is grey itself, so below its rim darker grey can be shadow, too
   for (const [name, low] of [['prop-left', 150], ['prop-right', 110]] as const) {
-    const edge = 7
-    const room = edge + 2
-    const { data, info } = await sharp(raw(name))
-      .removeAlpha()
-      .extend({ top: room, bottom: room, left: room, right: room, background: '#fff' })
-      .raw()
-      .toBuffer({ resolveWithObject: true })
-    const find = (shadow: number, from: number) =>
-      findFigure(data, info.width, info.height, shadow, HOLE.below, HOLE.above, shadow, from)
-    const [light, dark] = [find(185, 0.4), find(low, 0.71)]
-    const alpha = await soften(light.map((value, i) => Math.min(value, dark[i])) as Buffer, info.width, info.height)
-    const outline = grow(alpha, info.width, edge)
-    const pixels = Buffer.alloc(alpha.length * 4)
-    for (let i = 0; i < alpha.length; i++) {
-      const share = alpha[i] / 255
-      for (let c = 0; c < 3; c++) pixels[i * 4 + c] = data[i * 3 + c] * share + ARMIES[1].edge[c] * (1 - share)
-      pixels[i * 4 + 3] = outline[i]
-    }
-    const cut = await sharp(pixels, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer()
-    await save(name, sharp(cut).trim().resize({ height: 216 }))
+    await save(name, sharp(await cutThing(raw(name), low)).resize({ height: 216 }))
   }
+}
+
+/** The five effects in one row, in the order of EFFECTS in src/board/paintedArt.ts. Painted on black. */
+async function makeEffects(): Promise<void> {
+  const raw = (name: string) => join(RAW, 'effects', `${name}.png`)
+  const gold = { edge: [0xe0, 0x7a, 0x12], light: [0xff, 0xe2, 0x7a] }
+  const teal = { edge: [0x12, 0x8a, 0x80], light: [0xb8, 0xff, 0xf1] }
+  const cells = [
+    await solid(raw('dust')),
+    await solid(raw('puff')),
+    await solid(raw('spark')),
+    await sharp(await glow(raw('slash'), gold)).flop().png().toBuffer(), // it bulges to the right, like a figure faces
+    await glow(raw('bolt'), gold, BOLT),
+    await glow(raw('bolt'), teal, BOLT),
+  ]
+  const info = await sharp({
+    create: { width: EFFECT * cells.length, height: EFFECT, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite(cells.map((input, i) => ({ input, left: i * EFFECT, top: 0 })))
+    .webp({ quality: 88, alphaQuality: 95, effort: 6 })
+    .toFile(join(ROOT, 'public/art/effects.webp'))
+  console.log(`effects.webp: ${info.width} × ${info.height}, ${Math.round(info.size / 1024)} kB`)
+}
+
+/** A cloud or a star: everything that is not black, with a dark edge. */
+async function solid(file: string): Promise<Buffer> {
+  const edge = 9
+  const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const { width, height } = info
+  const figure = Buffer.alloc(width * height)
+  for (let i = 0; i < figure.length; i++) figure[i] = Math.max(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]) > 60 ? 255 : 0
+  const alpha = await soften(figure, width, height)
+  const outline = grow(alpha, width, edge)
+  const pixels = Buffer.alloc(alpha.length * 4)
+  for (let i = 0; i < alpha.length; i++) {
+    const share = alpha[i] / 255
+    for (let c = 0; c < 3; c++) pixels[i * 4 + c] = data[i * 3 + c] * share + [0x7a, 0x54, 0x34][c] * (1 - share)
+    pixels[i * 4 + 3] = outline[i]
+  }
+  const cut = await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+  return fitCell(await sharp(cut).trim().png().toBuffer())
+}
+
+/** A light: white inside, then the army's light, then a darker edge that shows on cream squares. */
+async function glow(
+  file: string,
+  { edge, light }: { edge: number[]; light: number[] },
+  area?: { left: number; top: number; width: number; height: number },
+): Promise<Buffer> {
+  const picture = sharp(file).removeAlpha()
+  const { data, info } = await (area ? picture.extract(area) : picture)
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const pixels = Buffer.alloc(data.length * 4)
+  for (let i = 0; i < data.length; i++) {
+    const shine = data[i] / 255
+    const [from, to, part] = shine < 0.5 ? [edge, light, shine * 2] : [light, [255, 255, 255], shine * 2 - 1]
+    for (let c = 0; c < 3; c++) pixels[i * 4 + c] = from[c] + (to[c] - from[c]) * part
+    pixels[i * 4 + 3] = 255 * Math.min(1, Math.max(0, shine - 0.06) * 2.4)
+  }
+  const cut = sharp(pixels, { raw: { width: info.width, height: info.height, channels: 4 } }).png()
+  return fitCell(area ? await cut.toBuffer() : await sharp(await cut.toBuffer()).trim().png().toBuffer())
+}
+
+function fitCell(picture: Buffer): Promise<Buffer> {
+  return sharp(picture)
+    .resize(EFFECT, EFFECT, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer()
+}
+
+async function makeIcons(): Promise<void> {
+  // Below `ground` there is only shadow. The bot is as pale as a shadow, so nothing else of it may go
+  const icons = { online: { ground: 379 }, friend: { ground: 380 }, bot: { ground: 407, low: 255 }, settings: { ground: 512 } }
+  for (const [name, { ground, ...own }] of Object.entries(icons)) {
+    const { low = 110 } = own as { low?: number }
+    const info = await sharp(await cutThing(join(RAW, 'icons', `${name}.png`), low, Math.max(185, low), ground))
+      .resize(96, 96, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .webp({ quality: 88, alphaQuality: 95, effort: 6 })
+      .toFile(join(ROOT, 'public/art', `icon-${name}.webp`))
+    console.log(`icon-${name}.webp: ${Math.round(info.size / 1024)} kB`)
+  }
+}
+
+/** Cuts a thing without army cloth out of its white background. `low` is how light its shadow must be, near the ground. */
+async function cutThing(file: string, low: number, high = 185, ground = Infinity): Promise<Buffer> {
+  const edge = 7
+  const room = edge + 2
+  const { data, info } = await sharp(file)
+    .removeAlpha()
+    .extend({ top: room, bottom: room, left: room, right: room, background: '#fff' })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  data.fill(255, Math.min(data.length, (room + ground) * info.width * 3))
+  const find = (shadow: number, from: number) =>
+    findFigure(data, info.width, info.height, shadow, HOLE.below, HOLE.above, shadow, from)
+  const [light, dark] = [find(high, 0.4), find(low, 0.71)]
+  const alpha = await soften(light.map((value, i) => Math.min(value, dark[i])) as Buffer, info.width, info.height)
+  const outline = grow(alpha, info.width, edge)
+  const pixels = Buffer.alloc(alpha.length * 4)
+  for (let i = 0; i < alpha.length; i++) {
+    const share = alpha[i] / 255
+    for (let c = 0; c < 3; c++) pixels[i * 4 + c] = data[i * 3 + c] * share + ARMIES[1].edge[c] * (1 - share)
+    pixels[i * 4 + 3] = outline[i]
+  }
+  const cut = await sharp(pixels, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer()
+  return sharp(cut).trim().png().toBuffer()
 }
 
 async function pack(folder: string, settings: Settings) {

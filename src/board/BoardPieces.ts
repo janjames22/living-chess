@@ -7,6 +7,7 @@ import { BoardCamera } from './BoardCamera'
 import { BoardEffects } from './BoardEffects'
 import { drawCharacterTexture } from './characterTextures'
 import { lengthOf, sceneFor, type Cue, type Effect, type Role } from './choreographer'
+import { drawEffectsTexture } from './paintedArt'
 import { feetOf, feetWhileTurning, fitBoard, type BoardLayout } from './layout'
 import { PuppetCharacter } from './PuppetCharacter'
 
@@ -68,6 +69,7 @@ export class BoardPieces {
     for (const character of this.characters.values()) character.destroy()
     this.characters.clear()
     drawCharacterTexture(this.scene.textures, Math.max(1, layout.square))
+    drawEffectsTexture(this.scene.textures, Math.max(1, layout.square))
     this.showPosition()
   }
 
@@ -259,6 +261,11 @@ export class BoardPieces {
         return effects.puff(ground, square, IN_FRONT, ms)
       case 'hit':
         return effects.hit(heart, square, IN_FRONT, ms)
+      case 'slash': {
+        const { x, y } = heart
+        const side = character.facesRight ? 1 : -1
+        return effects.slash({ x: x + side * square * 0.35, y }, square, side > 0, IN_FRONT, ms)
+      }
       case 'light':
         return effects.light(character.lantern, square, color, this.depthAt(ground.y) - 0.1, ms)
       case 'burst':

@@ -1,6 +1,6 @@
 import type { PieceSymbol } from 'chess.js'
 import { describe, expect, it } from 'vitest'
-import { BOARD_ART, SHEETS, areaOf } from './paintedArt'
+import { BOARD_ART, EFFECTS_FILE, ICON_NAMES, SHEETS, areaOf, iconFile } from './paintedArt'
 import { FEET, iconScale } from './pieceArt'
 import { PAINTED_BEATEN, REST, actionPose, paintedActionPose, paintedTravelPose } from './poses'
 
@@ -103,7 +103,7 @@ it('shows the king clutching his crown in check, and on his knees without it onc
   expect(PAINTED_BEATEN.picture).toBe('special-2')
 })
 
-it('has every picture of the painted board and the scene in the app', () => {
+it('has every picture of the board, the scene, the effects and the icons in the app', () => {
   const scene = ['scene-backdrop.webp', 'scene-prop-left.webp', 'scene-prop-right.webp']
-  for (const file of [...Object.values(BOARD_ART), ...scene]) expect(FILES).toContain(`../../public/art/${file}`)
+  for (const file of [...Object.values(BOARD_ART), ...scene, ...ICON_NAMES.map(iconFile), EFFECTS_FILE]) expect(FILES).toContain(`../../public/art/${file}`)
 })

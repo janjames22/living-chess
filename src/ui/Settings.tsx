@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { useStore } from 'zustand'
 import { SPEEDS, type Speed, type Stage } from '../core/stage'
+import { ArtIcon } from './ArtIcon'
 import { Dialog } from './Dialog'
 
 const ABOUT: Record<Speed, { name: string; text: string }> = {
@@ -18,11 +19,13 @@ export function Settings({ stage }: { stage: Stage }) {
   return (
     <>
       <button type="button" className="settings-button" aria-label="Settings" onClick={() => setOpen(true)}>
-        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-          <path d="M3 7h18M3 17h18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="9" cy="7" r="3.5" fill="currentColor" />
-          <circle cx="15" cy="17" r="3.5" fill="currentColor" />
-        </svg>
+        <ArtIcon name="settings" size={34}>
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <path d="M3 7h18M3 17h18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="9" cy="7" r="3.5" fill="currentColor" />
+            <circle cx="15" cy="17" r="3.5" fill="currentColor" />
+          </svg>
+        </ArtIcon>
       </button>
 
       {open && (

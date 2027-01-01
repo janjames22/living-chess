@@ -46,7 +46,7 @@ export default function App({ game, side, stage, match, online }: Props) {
         ) : (
           <GameStatus game={game} match={match} />
         )}
-        <Settings stage={stage} />
+        <Settings stage={stage} online={online} />
       </header>
       <CapturedTray game={game} color="b" near={bottom === 'b'} online={online} />
       <BoardView game={game} side={side} stage={stage} />

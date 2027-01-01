@@ -1,6 +1,12 @@
-import { createClient, FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js'
+import {
+  createClient,
+  FunctionsHttpError,
+  isAuthRetryableFetchError,
+  type SupabaseClient,
+} from '@supabase/supabase-js'
 import {
   COLUMNS,
+  DELETE_ME,
   type GameRow,
   type Refusal,
 } from '../../supabase/functions/game-action/protocol'
@@ -26,15 +32,29 @@ export function createSupabaseServer(url: string, publishableKey: string, region
       auth: { storageKey: 'living-chess/guest', detectSessionInUrl: false },
     }))
 
+  /** The id of this phone's guest, or null if there is none. */
+  async function guest(): Promise<string | null> {
+    const { data, error } = await supabase().auth.getSession()
+    // There is one, but the sign-in could not be renewed just now. A new guest would lose the game
+    if (isAuthRetryableFetchError(error)) throw error
+    return data.session?.user.id ?? null
+  }
+
   return {
     async enter() {
-      const { auth } = supabase()
-      const { data } = await auth.getSession()
-      if (data.session) return data.session.user.id
+      const known = await guest()
+      if (known) return known
 
-      const { data: guest, error } = await auth.signInAnonymously()
+      const { data, error } = await supabase().auth.signInAnonymously()
       if (error) throw error
-      return guest.user!.id
+      return data.user!.id
+    },
+
+    async forget() {
+      if (!(await guest())) return
+      const { error } = await supabase().functions.invoke(functionName, { body: DELETE_ME })
+      if (error) throw error
+      await supabase().auth.signOut({ scope: 'local' }) // the server has signed out the rest
     },
 
     async send(action) {

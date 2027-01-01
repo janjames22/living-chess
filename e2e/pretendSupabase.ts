@@ -1,6 +1,6 @@
 import type { BrowserContext, Route, WebSocketRoute } from '@playwright/test'
 import { handle, Refused } from '../supabase/functions/game-action/handle'
-import type { GameRow } from '../supabase/functions/game-action/protocol'
+import { DELETE_ME, type GameRow } from '../supabase/functions/game-action/protocol'
 import { createMemoryStore } from '../src/online/memoryStore'
 
 export const SUPABASE_URL = 'https://pretend.supabase.test'
@@ -18,7 +18,7 @@ export function createPretendSupabase() {
   /** For each topic, the name under which the phone shows itself, and whether it does. */
   type Seats = Map<string, { key: string; here: boolean }>
   const sockets = new Set<{ socket: WebSocketRoute; topics: Seats }>()
-  const { store, games } = createMemoryStore((row: GameRow) => {
+  const { store, games, deletePlayer } = createMemoryStore((row: GameRow) => {
     const topic = `realtime:game:${row.id}`
     for (const { socket, topics } of sockets) {
       if (!topics.has(topic)) continue
@@ -42,13 +42,13 @@ export function createPretendSupabase() {
   /** Connects one phone. `down` cuts it off. */
   async function connect(phone: BrowserContext) {
     const net = { down: false }
-    const player = crypto.randomUUID()
+    const guest = { player: crypto.randomUUID() as string }
     const mine = new Set<() => Promise<void>>()
 
     await phone.route(`${SUPABASE_URL}/**`, async (route) => {
       if (net.down) return route.abort('internetdisconnected')
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
-      await answer(route, player)
+      await answer(route, guest)
     })
     await phone.routeWebSocket(/pretend\.supabase\.test/, (socket) => {
       if (net.down) return void socket.close()
@@ -90,7 +90,7 @@ export function createPretendSupabase() {
       })
     })
     return {
-      player,
+      guest,
       async cut() {
         net.down = true
         for (const cutOff of [...mine]) await cutOff()
@@ -101,12 +101,14 @@ export function createPretendSupabase() {
     }
   }
 
-  async function answer(route: Route, player: string): Promise<void> {
+  async function answer(route: Route, guest: { player: string }): Promise<void> {
+    const { player } = guest
     const request = route.request()
     const { pathname, searchParams } = new URL(request.url())
     const json = (body: unknown, status = 200) => route.fulfill({ status, headers: CORS, json: body })
 
     if (pathname === '/auth/v1/signup') return json(sessionOf(player))
+    if (pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: CORS })
     if (pathname === '/rest/v1/games') {
       const row = await store.byId(searchParams.get('id')!.replace('eq.', ''))
       return json(row ? [row] : [])
@@ -114,6 +116,11 @@ export function createPretendSupabase() {
     if (pathname === '/functions/v1/game-action') {
       const extra = Object.keys(request.headers()).filter((name) => /^x-/.test(name))
       if (extra.some((name) => !ALLOWED.includes(name))) return route.abort('blockedbyclient')
+      if (request.postDataJSON()?.type === DELETE_ME.type) {
+        deletePlayer(player)
+        guest.player = crypto.randomUUID()
+        return json({ deleted: true })
+      }
       try {
         return await json(await handle(store, player, request.postDataJSON()))
       } catch (error) {

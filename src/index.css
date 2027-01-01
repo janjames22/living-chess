@@ -340,6 +340,12 @@ button.primary {
   color: var(--gold-ink);
 }
 
+/* A button on a line of its own, in a window */
+.wide {
+  width: 100%;
+  margin-top: 12px;
+}
+
 /* Rows of buttons of the same width. With very large text they take more than one row */
 .controls,
 .dialog-buttons,

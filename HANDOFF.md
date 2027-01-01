@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
 **Status, 1 January 2027:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web. Quick match with a stranger is there too, so all of milestone 6 is built. Milestone 7 has begun: the Android app builds and runs on an emulator, but it has not been on a real phone yet. It is on the branch `android-app`, not on `main`.
-**Next:** the owner tries the clocks, emotes, away sign and quick match between two phones. Milestone 5, the final art, has begun with a free model on the owner's Mac instead of fal.ai (section 8). The owner then chose a 3D look and the 3D Pip in `art/raw/pip/rest-1.png`. All 11 of his 3D pictures are in the game. The owner approved him on 1 January 2027. Bram's 11 pictures are in the game on the owner's Mac too, and the owner approved him on 1 January 2027. Vesna is in the game there too, also approved that day. So is Orla, approved the same day. So is Dolm, approved the same day. So is Aldric, approved the same day, so all six characters are done. The scene is in the game on the owner's Mac, approved the same day. So are the effects and icons, the last art of milestone 5, approved the same day. The owner had all the new art put on the web on 1 January 2027. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open. The owner approved the app icon on 1 January 2027. The game has sound, which the owner approved on 1 January 2027. For milestone 7, next: the owner tries the app on their phone. Then the signed build and the store page.
+**Next:** the owner tries the clocks, emotes, away sign and quick match between two phones. Milestone 5, the final art, has begun with a free model on the owner's Mac instead of fal.ai (section 8). The owner then chose a 3D look and the 3D Pip in `art/raw/pip/rest-1.png`. All 11 of his 3D pictures are in the game. The owner approved him on 1 January 2027. Bram's 11 pictures are in the game on the owner's Mac too, and the owner approved him on 1 January 2027. Vesna is in the game there too, also approved that day. So is Orla, approved the same day. So is Dolm, approved the same day. So is Aldric, approved the same day, so all six characters are done. The scene is in the game on the owner's Mac, approved the same day. So are the effects and icons, the last art of milestone 5, approved the same day. The owner had all the new art put on the web on 1 January 2027. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open. The owner approved the app icon on 1 January 2027. The game has sound, which the owner approved on 1 January 2027. Data deletion is made and tested on the owner's Mac, but is not on the real server yet. For milestone 7, next: the owner agrees to publish it, and tries the app on their phone. Then the signed build and the store page.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -198,6 +198,15 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
 - Guests use Supabase anonymous sign-in and get a random name such as "Brave Rook 42". It is worked out from the guest's id (`src/online/guestName.ts`), so it is not stored.
 - Turn on CAPTCHA for guest sign-in before the public launch.
 
+**Deleting your data.** "Delete my online data" in Settings asks once more, then sends `delete-me`. Google Play asks for this in the app and on a web page, which is `public/delete-data.html`.
+
+- The function deletes only the guest who asks, through Supabase's own sign-in service. Everything else happens in the database in the same step (`20270101000000_delete_player.sql`): a game still going ends as given up, the guest's seats become empty, and a game or room with nobody left is deleted. So it is all or nothing, and it also works for a guest deleted by hand.
+- The rival keeps the moves of their game and sees "a guest". The page says so, and says what Supabase itself keeps for a while.
+- While it runs, the app asks the server nothing else, because that could make a new guest. If the answer gets lost, a second try finishes the job.
+- A deleted guest's key still works for up to an hour. It can read nothing, and the database refuses a new game for it.
+- Publish in this order: database, function, web.
+- Before publishing, look in the Supabase dashboard under Authentication > Audit Logs. "Write audit logs to the database" must be off, or records of a deleted guest stay there.
+
 **Supabase plan.** The free plan allows two active projects and 200 live connections at once, which is about 100 games. It pauses a project after a week of low activity ([pricing](https://supabase.com/pricing), checked 29 December 2026). Check that a free project slot is open, and plan for a paid plan before the public launch.
 
 **The real project.** `chess_live`, id `qbaabsvxedqllkeyscfa`, in Ireland (eu-west-1). The file `.env` holds its address, its **publishable** key and its region. All three may be public. Secret keys and the database password may not.
@@ -380,7 +389,7 @@ It can start any time after milestone 2.
 - [x] App icon with the painted Bram, also for the web
 - [x] Sound, with a switch in Settings
 - [ ] Signed build for Google Play, and the store page
-- [ ] Data deletion, reusing the approach from the owner's earlier Play Store app
+- [ ] Data deletion. Made and tested, but not on the real server yet. The owner's earlier Play Store app was not found on this Mac, so nothing was reused
 
 **Done when** testers can install it from Google Play closed testing.
 
@@ -443,6 +452,7 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | The Google emulator images need a licence that only the owner may accept | `system-images;android-37.0;default;arm64-v8a` needs no new one and is installed on the owner's Mac (1.9 GB). Make a phone of 1080 × 1920 at density 480, which is 360 × 640 |
 | A Gradle command piped into `tail` reports success when the build failed | Write the output to a file and look at Gradle's own exit code |
 | Kenney's site and OpenGameArt have free sounds, but turn away scripts and AI tools | Don't go around that. If the owner wants recorded sounds, they download the pack in their own browser |
+| Outside a browser, the Supabase library ignores `localStorage`, so a test can fail or pass for the wrong reason | `supabaseServer.test.ts` pretends to have a `window` and a `document` |
 | Claude can't hear | Measure a new sound (loudness, also without what is below 400 Hz, and how bright it is), and let the owner judge it |
 
 ## 11. Questions for the owner
@@ -452,6 +462,7 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | Is the fantasy cartoon cast right, or another theme? | The first picture in milestone 5 | Use section 3 |
 | Should strangers be able to play each other? | Milestone 6 | Yes, through quick match |
 | What is the game's final name? | Milestone 7 | Keep the working title |
+| Should the server delete guests by itself after 90 days without a visit? Someone who has removed the app can't reach their guest any more, and nobody can tell which one it was | The store page | No. They stay on the server until somebody deletes them |
 | Should two nearby phones connect without internet? | Any time | No, not in version 1 |
 
 ## 12. First message for Claude Code
@@ -474,6 +485,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 1 Jan 2027 | Made data deletion, as section 7 now describes: a button in Settings, a page for the store, the server function and a database step. Nothing is published. The database step was tried in a throwaway Postgres with six games and three players. Tests cover a running game, an open room, no connection, a lost answer and a quick match, and a browser test plays it with two phones. Also fixed: a quick match cancelled by a rival who is gone showed no result after reopening, and a sign-in that could not be renewed for a moment made a new guest, which lost the game. Not tried: the real server, and the button in the Android app | The owner's yes to publish. Then try it on the real server with two browsers |
 | 1 Jan 2027 | Added sound, as section 4 now describes: 22 sounds made in code, and a switch in Settings. Kenney and OpenGameArt turned scripts away, so nothing was downloaded. Tests cover when each sound plays, and a browser test listens for what the page really starts. On the emulator, in airplane mode, Android showed sound playing during a capture and none after leaving the app. Phaser kept a second, silent stream open; `noAudio` in `startBoard.ts` stops that. The owner listened to the sounds and approved them. Not tried: an iPhone, and how it sounds from a phone's speaker | The app on the owner's phone. Then the signed build and the store page |
 | 1 Jan 2027 | Made the app icon from Bram's approved resting picture, for the web and Android, in `npm run art`. Compared him standing, leaping and close up at 48 to 300 px; only the close-up could still be read at 48 px. Looked at it on the emulator's home screen and opening screen. The game's own pictures did not change. The owner approved it | The app on the owner's phone. Then sound |
 | 1 Jan 2027 | Milestone 7 begun: the Android app, as section 7 now describes. New dependencies: `@capacitor/core`, `@capacitor/android` and `@capacitor/cli`. Looked at it on an Android 17 emulator at 360 × 640: opening in airplane mode, a bot move, a capture, closing and reopening, the keyboard, sideways, and a real room that was closed again. Back left the whole game while a window was open; that is fixed and has a test. iCloud broke one build; that is fixed too. All unit tests and all 25 browser tests pass. Not tried: a real phone, a whole online game in the app, and older Android versions | The app on the owner's phone. Then the icon |

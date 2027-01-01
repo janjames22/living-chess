@@ -71,6 +71,8 @@ export interface OnlineState {
   resume(): void
   /** Looks at the server's game now, such as when the player returns to the app. */
   refresh(): void
+  /** Deletes everything the server knows about this player, and leaves the game. False if that failed. */
+  deleteMe(): Promise<boolean>
   /** The game is on this phone's screen, or not. Tells the rival. */
   setHere(here: boolean): void
   forgetProblem(): void
@@ -112,6 +114,8 @@ export function createOnline(
   let working = false
   let again = false
   let mustRead = false
+  /** The server is deleting this guest. Any other question now could make a new one. */
+  let leaving = false
   let alarm: ReturnType<typeof setTimeout> | undefined
   /** How far the server's time is ahead of this phone's. */
   let ahead = 0
@@ -220,6 +224,23 @@ export function createOnline(
 
       refresh() {
         if (get().row) void work(true)
+      },
+
+      async deleteMe() {
+        if (get().busy) return false
+        set({ busy: true, problem: null })
+        leaving = true
+        try {
+          await server.forget()
+          get().leave()
+          return true
+        } catch {
+          return false
+        } finally {
+          leaving = false
+          set({ busy: false })
+          get().refresh() // if it failed, the game goes on
+        }
       },
 
       setHere(now) {
@@ -420,12 +441,12 @@ export function createOnline(
   async function work(read: boolean): Promise<void> {
     mustRead ||= read
     again = true
-    if (working) return
+    if (working || leaving) return
 
     working = true
     clearTimeout(timer)
     const id = online.getState().row?.id
-    const here = () => id !== undefined && online.getState().row?.id === id
+    const here = () => id !== undefined && !leaving && online.getState().row?.id === id
     try {
       while (again && here()) {
         again = false
@@ -531,8 +552,9 @@ function startsWith(moves: string[], start: string[]): boolean {
 /** An ending that chess.js can't see on the board. */
 function resultOf(row: GameRow): Result | null {
   if (row.end_reason === 'agreement') return { winner: null, reason: 'agreement' }
-  // An empty room that was closed is not a game
-  if (row.end_reason === 'cancelled' && row.white_id && row.black_id) {
+  // An empty room that was closed is not a game: its clocks were never set. Only a quick match, which
+  // always has clocks, can be cancelled later. An empty seat says nothing: a player may be deleted
+  if (row.end_reason === 'cancelled' && row.white_ms != null) {
     return { winner: null, reason: 'cancelled' }
   }
   if (row.end_reason === 'timeout' && row.result === 'draw') return { winner: null, reason: 'timeout' }

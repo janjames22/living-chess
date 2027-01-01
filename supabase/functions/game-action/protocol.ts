@@ -67,6 +67,9 @@ export type Action =
   /** Closes an empty room, or a quick match in which not both have moved. */
   | { type: 'cancel'; id: string }
 
+/** Asks the server to delete whoever sends it. It answers with nothing but `{ deleted: true }`. */
+export const DELETE_ME = { type: 'delete-me' } as const
+
 /** Why the server said no. */
 export type Refusal =
   | 'bad-request'

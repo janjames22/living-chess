@@ -289,3 +289,52 @@ test('friend and bot games send nothing to the server', async ({ browser }) => {
   await page.waitForTimeout(300)
   expect(requests.filter((url) => !url.startsWith('blob:'))).toEqual([]) // a blob is in memory already
 })
+
+test('a player deletes their online data, and the rival wins', async ({ browser }) => {
+  const supabase = createPretendSupabase()
+  const ann = await createPhone(browser, supabase)
+  const ben = await createPhone(browser, supabase)
+  const code = await open(ann.page).then(() => openRoom(ann.page))
+  await open(ben.page, `${address}#join=${code}`)
+  await expect(ann.status).toHaveText('Your turn')
+  const { player } = ann.line.guest
+  expect(JSON.stringify(supabase.games)).toContain(player)
+
+  const ask = async () => {
+    await ann.page.getByRole('button', { name: 'Settings' }).click()
+    await ann.page.screenshot({ path: 'test-results/online-settings.png' })
+    await ann.page.getByRole('button', { name: 'Delete my online data' }).click()
+  }
+  const sure = ann.page.getByRole('dialog', { name: 'Delete your online data?' })
+  await ask()
+  await ann.page.screenshot({ path: 'test-results/online-delete.png' })
+  await sure.getByRole('button', { name: 'Keep it' }).click()
+  await expect(sure).toBeHidden()
+  await expect(ann.status).toHaveText('Your turn')
+
+  // Without a connection nothing happens, and it says so
+  await ann.line.cut()
+  await ask()
+  await sure.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(sure.getByRole('alert')).toContainText('try again', { timeout: 20_000 })
+  await ann.page.screenshot({ path: 'test-results/online-delete-failed.png' })
+  ann.line.restore()
+  await sure.getByRole('button', { name: 'Delete', exact: true }).click()
+  const gone = ann.page.getByRole('dialog', { name: 'Your online data is deleted' })
+  await expect(gone).toBeVisible()
+  await ann.page.screenshot({ path: 'test-results/online-deleted.png' })
+  await gone.getByRole('button', { name: 'Done' }).click()
+
+  await expect(ben.page.getByRole('dialog', { name: 'You win!' })).toBeVisible({ timeout: 20_000 })
+  await expect(ben.page.locator('h1')).toHaveText('You and a guest')
+  await ben.page.screenshot({ path: 'test-results/online-rival-deleted.png' })
+  expect(JSON.stringify(supabase.games)).not.toContain(player)
+  expect(await ann.page.evaluate(() => Object.keys(localStorage))).not.toContain('living-chess/guest')
+
+  // Also after opening the app again. Then she plays as somebody new
+  await open(ann.page)
+  await expect(ann.status).toHaveText("White's turn")
+  await openRoom(ann.page)
+  expect(supabase.games).toHaveLength(2)
+  expect(JSON.stringify(supabase.games)).not.toContain(player)
+})

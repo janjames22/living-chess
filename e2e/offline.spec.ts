@@ -136,6 +136,22 @@ test('after one visit the app opens and plays with no internet', async ({ contex
   await page.screenshot({ path: 'test-results/offline.png' })
 })
 
+test('the page about deleting your data opens, also once the phone has kept the game', async ({ context }) => {
+  const heading = (page: Page) => page.getByRole('heading', { name: 'Delete your Living Chess data' })
+  await startServer(now)
+  const page = await context.newPage()
+  await page.goto(`${address}delete-data.html`) // straight from the store, without the game
+  await expect(heading(page)).toBeVisible()
+  await page.screenshot({ path: 'test-results/delete-data.png', fullPage: true })
+  await page.getByRole('link', { name: 'open it there' }).click()
+  await expect(page.getByTestId('board')).toHaveAttribute('data-ready', 'true')
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await stopServer()
+
+  await page.goto(`${address}delete-data.html`) // now it must not be answered with the game
+  await expect(heading(page)).toBeVisible()
+})
+
 test('a new version waits until the app is opened again', async ({ context }) => {
   // Without workers the bot thinks in the page, which must not need a file of the old version
   await context.addInitScript(() => Reflect.deleteProperty(window, 'Worker'))

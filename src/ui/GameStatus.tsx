@@ -61,7 +61,7 @@ function titleText({ row, you, connected, rivalAway }: OnlineState): string {
   if (row.status === 'waiting') return `Room ${row.code}`
 
   const rivalId = you === 'w' ? row.black_id : row.white_id
-  const name = rivalId ? guestName(rivalId) : 'A guest'
+  const name = rivalId ? guestName(rivalId) : 'a guest' // who has deleted their data
   if (offersDraw(row, you)) return `${name} offers a draw`
   return rivalAway ? `${name} is away` : `You and ${name}`
 }

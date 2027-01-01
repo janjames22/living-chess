@@ -19,6 +19,8 @@ export class Refused extends Error {
 export interface Server {
   /** Signs in as a guest, or comes back as the same guest. Gives the guest's id. */
   enter(): Promise<string>
+  /** Deletes this phone's guest from the server, if there is one. */
+  forget(): Promise<void>
   send(action: Action): Promise<GameRow>
   read(id: string): Promise<GameRow | null>
   /** Follows a game from the seat of `you`. */

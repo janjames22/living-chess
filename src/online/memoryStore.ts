@@ -72,5 +72,25 @@ export function createMemoryStore(onUpdate: (row: GameRow) => void = () => undef
       }
     },
   }
-  return { store, games }
+
+  /** What the database does when a guest is deleted: 20270101000000_delete_player.sql. */
+  function deletePlayer(player: string): void {
+    for (const row of games.filter((game) => [game.white_id, game.black_id].includes(player))) {
+      const seat = row.white_id === player ? 'white_id' : 'black_id'
+      row[seat] = null
+      if (row.status === 'active') {
+        Object.assign(row, {
+          status: 'finished',
+          result: seat === 'white_id' ? 'b' : 'w',
+          end_reason: 'resignation',
+          draw_offered_by: null,
+          turn_started_at: null,
+          updated_at: new Date().toISOString(),
+        })
+      }
+      if (!row.white_id && !row.black_id) games.splice(games.indexOf(row), 1)
+      onUpdate(structuredClone(row))
+    }
+  }
+  return { store, games, deletePlayer }
 }

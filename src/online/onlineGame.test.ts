@@ -23,7 +23,7 @@ const settle = () => vi.advanceTimersByTimeAsync(0)
 /** The real rules of the server, with games in memory. */
 function createWorld() {
   const listeners = new Set<Listener & { id: string; you: Color; here: boolean }>()
-  const { store, games } = createMemoryStore((row: GameRow) => {
+  const { store, games, deletePlayer } = createMemoryStore((row: GameRow) => {
     for (const { id, nudge } of listeners) if (id === row.id) nudge()
   })
 
@@ -42,8 +42,9 @@ function createWorld() {
       setItem: (key: string, value: string) => void files.set(key, value),
       removeItem: (key: string) => void files.delete(key),
     } as unknown as Storage
-    /** `deaf`: live updates don't arrive. `mute`: the server hears you, but its answer gets lost. */
-    const net = { down: false, deaf: false, mute: false, ahead: 0 }
+    /** `deaf`: live updates don't arrive. `mute`: the server hears you, but its answer gets lost.
+     * `slow`: how long it takes to delete you. */
+    const net = { down: false, deaf: false, mute: false, ahead: 0, slow: 0 }
     /** `ahead`: how far the server's time is ahead of this phone's. */
     const shift = (row: GameRow): GameRow => {
       const later = (time: string) => new Date(Date.parse(time) + net.ahead).toISOString()
@@ -56,17 +57,25 @@ function createWorld() {
       }
     }
     const sent: string[] = []
+    let guest = player
 
     const server: Server = {
       async enter() {
         if (net.down) throw new Error('offline')
-        return player
+        return guest
+      },
+      async forget() {
+        if (net.down) throw new Error('offline')
+        if (net.slow) await new Promise((done) => setTimeout(done, net.slow))
+        deletePlayer(guest)
+        if (net.mute) throw new Error('lost')
+        guest += '-again' // a new guest, who knows nothing of the old one
       },
       async send(action) {
         if (net.down) throw new Error('offline')
         sent.push(action.type)
         try {
-          const row = await handle(store, player, action)
+          const row = await handle(store, guest, action)
           if (net.mute) throw new Error('lost')
           return shift(row)
         } catch (error) {
@@ -643,5 +652,92 @@ describe('a quick match', () => {
     await ben.online.getState().say('wow')
     expect(again.online.getState()).toMatchObject({ muted: true })
     expect(again.online.getState().said[rival]).toBeNull()
+  })
+})
+
+describe('deleting your data', () => {
+  it('leaves nothing of you on the server, and the rival wins', async () => {
+    const { ann, ben, annsPhone, games } = await startGame('w', '10+5')
+    ann.play('e2e4')
+    await settle()
+    expect(await ann.online.getState().deleteMe()).toBe(true)
+    await settle()
+    ben.skip()
+
+    expect(JSON.stringify(games)).not.toContain('ann')
+    expect(ben.game.getState().result).toEqual({ winner: 'b', reason: 'resignation' })
+    expect(ben.online.getState()).toMatchObject({ canSay: false, clock: { runs: null } })
+    expect(ann.online.getState()).toMatchObject({ row: null, busy: false })
+    expect(annsPhone.open().online.getState().row).toBeNull()
+  })
+
+  it('closes your room, and keeps the game with a friend on this phone', async () => {
+    const { createPhone, games } = createWorld()
+    const phone = createPhone('ann')
+    const ann = phone.open()
+    ann.play('d2d4')
+    await ann.online.getState().create('w')
+    expect(games).toHaveLength(1)
+    expect(await ann.online.getState().deleteMe()).toBe(true)
+    expect(games).toEqual([])
+    expect(ann.moves()).toEqual(['d2d4'])
+  })
+
+  it('goes on with the game when the server cannot be reached', async () => {
+    const { ann, ben, annsPhone, games } = await startGame()
+    annsPhone.net.down = true
+    expect(await ann.online.getState().deleteMe()).toBe(false)
+    expect(ann.online.getState()).toMatchObject({ busy: false, row: { status: 'active' } })
+    expect(games[0].white_id).toBe('ann')
+
+    annsPhone.net.down = false
+    await vi.advanceTimersByTimeAsync(5000)
+    ann.play('e2e4')
+    await settle()
+    expect(ben.moves()).toEqual(['e2e4'])
+  })
+
+  it('can be tried again when the server did it, but its answer got lost', async () => {
+    const { ann, annsPhone, games } = await startGame()
+    annsPhone.net.mute = true
+    expect(await ann.online.getState().deleteMe()).toBe(false)
+    expect(JSON.stringify(games)).not.toContain('ann')
+    annsPhone.net.mute = false
+    expect(await ann.online.getState().deleteMe()).toBe(true)
+    expect(ann.online.getState().row).toBeNull()
+  })
+
+  it('does not look for a stranger meanwhile, which would make a new guest', async () => {
+    const { createPhone, games } = createWorld()
+    const phone = createPhone('ann')
+    const ann = phone.open()
+    await ann.online.getState().findRival()
+    await settle()
+    const before = phone.sent.length
+    phone.net.slow = 60_000
+    const gone = ann.online.getState().deleteMe()
+    await vi.advanceTimersByTimeAsync(59_000)
+    ann.online.getState().refresh()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await gone).toBe(true)
+    expect(phone.sent).toHaveLength(before)
+    expect(games).toEqual([])
+  })
+
+  it('lets the rival still see that a game was cancelled', async () => {
+    const { createPhone } = createWorld()
+    const ann = createPhone('ann').open()
+    const bensPhone = createPhone('ben')
+    const ben = bensPhone.open()
+    await ann.online.getState().findRival()
+    await ben.online.getState().findRival()
+    await settle()
+    await vi.advanceTimersByTimeAsync(11_000)
+    await ann.online.getState().cancel()
+    await settle()
+    await ann.online.getState().deleteMe()
+    await settle()
+    expect(ben.online.getState().row).toMatchObject({ end_reason: 'cancelled' })
+    expect(bensPhone.open().game.getState().result).toEqual({ winner: null, reason: 'cancelled' })
   })
 })

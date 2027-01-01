@@ -1,8 +1,9 @@
 import { withSupabase } from '@supabase/server'
 import { handle, Refused, type Store } from './handle.ts'
-import { COLUMNS, type GameRow } from './protocol.ts'
+import { COLUMNS, DELETE_ME, type GameRow } from './protocol.ts'
 
 const TAKEN = '23505' // the database's word for "this code exists already"
+const GONE = 'user_not_found'
 
 export default {
   fetch: withSupabase({ auth: 'user' }, async (request, { supabaseAdmin, userClaims }) => {
@@ -80,6 +81,12 @@ export default {
 
     try {
       const body: unknown = await request.json().catch(() => null)
+      if ((body as { type?: unknown } | null)?.type === DELETE_ME.type) {
+        // Only ever the one who asks. The database then ends and clears their games by itself
+        const { error } = await supabaseAdmin.auth.admin.deleteUser(player)
+        if (error && error.code !== GONE) throw error
+        return Response.json({ deleted: true })
+      }
       return Response.json(await handle(store, player, body))
     } catch (error) {
       if (error instanceof Refused) {

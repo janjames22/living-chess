@@ -232,6 +232,38 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
 - Backup is off, because it would copy the guest's sign-in to Google and the next phone.
 - The icon is the painted Bram, close up in front of a chessboard, because his whole figure can't be seen at 48 px. `makeAppIcon()` in `scripts/art.ts` makes it with `npm run art`: four files in `public/icons` and two layers for Android.
 
+**Two files: APK to try, AAB for Google Play.**
+
+| | Test APK | AAB |
+|---|---|---|
+| What for | Installing on a phone without Google Play | Uploading to Google Play, which takes new apps only in this form |
+| Signed with | The test key on the owner's Mac | The owner's own upload key, which does not exist yet |
+| State | Works | Not made yet |
+
+*The test APK*
+
+1. `npm run android`, then `cd android && ./gradlew assembleDebug`.
+2. The file is `~/Library/Caches/living-chess-android/app/outputs/apk/debug/app-debug.apk`. Copy it to the phone, or send it. It needs Android 8 or newer.
+3. Open it on the phone and allow the app you opened it from to install apps.
+4. A newer test APK from the same Mac installs over the old one and keeps the saved game. The Google Play version does not, because its key is another one: remove the test app first. That also removes the saved game and the guest, so tap "Delete my online data" before.
+
+Never publish the test APK. It is open to debugging tools.
+
+*The AAB for Google Play*
+
+1. Owner: choose the final name, and say yes to the app ID. The ID can't change after the first upload.
+2. Owner: make the upload key in the Terminal app, not through Claude, so the password stays out of the chat. Keep the file outside this project, with a copy in a second safe place, and the password in a password manager:
+   ```bash
+   keytool -genkeypair -v -keystore ~/living-chess-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+   ```
+3. Claude: let `android/app/build.gradle` sign the release build. It reads the key's place and passwords from the owner's `~/.gradle/gradle.properties`, never from a file in this project, which is public. Git already ignores `*.jks`, `*.keystore`, `*.apk` and `*.aab`.
+4. Raise `versionCode` in `android/app/build.gradle` by one for every upload. It is 1 now.
+5. `npm run android`, then `cd android && ./gradlew bundleRelease`. The file should be `~/Library/Caches/living-chess-android/app/outputs/bundle/release/app-release.aab`.
+6. Try the release build on a phone, not only the test APK.
+7. Owner: in the Play Console, use Play App Signing, fill in the store page and the Data safety form with the web page about deleting data, and upload the AAB to closed testing.
+
+Google's rules, checked on 1 January 2027: a new app must target Android 16 (API 36) or newer, and this one targets 37. A personal developer account made after 13 November 2023 needs 12 testers who stay for 14 days in a row before the app can go public ([rule](https://support.google.com/googleplay/android-developer/answer/14151465)).
+
 ## 8. Art
 
 ### What the skill is
@@ -388,7 +420,11 @@ It can start any time after milestone 2.
 - [x] Capacitor build that plays offline and online
 - [x] App icon with the painted Bram, also for the web
 - [x] Sound, with a switch in Settings
-- [ ] Signed build for Google Play, and the store page
+- [x] Test APK, tried on the emulator. The steps are in section 7
+- [ ] The owner has tried it on a real phone
+- [ ] Final name, and the owner's upload key
+- [ ] Signed AAB for Google Play
+- [ ] The store page, and the upload to closed testing
 - [x] Data deletion: the button, the database step and the server function, tried on the real server. The owner's earlier Play Store app was not found on this Mac, so nothing was reused
 - [x] The page about deleting data on the web, for the store: https://janjames22.github.io/living-chess/delete-data.html
 
@@ -486,6 +522,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 1 Jan 2027 | Built a test APK with everything in it and put it in the owner's Downloads folder as `living-chess-test.apk`. That same file was tried on the emulator in airplane mode: a move, Settings, and deleting online data on a phone without a guest. The website was checked too: icon, sound, delete button and the page for the store. Section 7 now has the steps for the APK and the AAB. Not tried: deleting a real guest from the Android app | The app on the owner's phone. Then the name and the upload key |
 | 1 Jan 2027 | With the owner's yes, merged `android-app` into `main`, which puts the new icon, the sound, the delete button and the page for the store on the web | The app on the owner's phone. Then the signed build and the store page |
 | 1 Jan 2027 | With the owner's yes, published the database step and the server function (version 4) for data deletion. On the real server, two browsers played a move, and one player deleted their data. That took 1.3 seconds, and the rival had won after 2.1. The old key could read nothing and open no room, and a second try was fine. Then the other guest was deleted too. Of both, only 4 copies of live updates were left, which Supabase drops within 4 days | The app on the owner's phone. Then `main`, the signed build and the store page |
 | 1 Jan 2027 | Made data deletion, as section 7 now describes: a button in Settings, a page for the store, the server function and a database step. Nothing is published. The database step was tried in a throwaway Postgres with six games and three players. Tests cover a running game, an open room, no connection, a lost answer and a quick match, and a browser test plays it with two phones. Also fixed: a quick match cancelled by a rival who is gone showed no result after reopening, and a sign-in that could not be renewed for a moment made a new guest, which lost the game. Not tried: the real server, and the button in the Android app | The owner's yes to publish. Then try it on the real server with two browsers |

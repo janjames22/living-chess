@@ -4,6 +4,7 @@
 // background, swaps the magenta cloth for each army's colour, stands them all
 // on the same spot and packs them into public/art/<name>.webp. The originals
 // are only read. src/board/artSheets.json tells the game where everything is.
+// It also makes the app's icon, for the web and for Android.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import sharp, { type Sharp } from 'sharp'
@@ -74,6 +75,7 @@ writeFileSync(join(ROOT, 'src/board/artSheets.json'), `${JSON.stringify(sheets, 
 await makeScene()
 await makeEffects()
 await makeIcons()
+await makeAppIcon()
 
 /** The board's tiles and rim, the backdrop and the two props: one file each, public/art/scene-<name>.webp. */
 async function makeScene(): Promise<void> {
@@ -198,6 +200,63 @@ async function makeIcons(): Promise<void> {
   }
 }
 
+/**
+ * The app's icon: Bram close up in front of a chessboard. A phone shows it as small as 48 pixels,
+ * where his whole figure is too small to see.
+ */
+async function makeAppIcon(): Promise<void> {
+  const zoom = 3 // the shop shows him large, so cut him out finely
+  const { armies } = await cutOut(join(RAW, 'bram/rest-1.png'), 'rest-1', { piece: 'n', height: 94, edge: 12, hole: 200, gap: 200 }, zoom)
+  const bram = { picture: armies[0], height: 1.27, x: 0.37, y: 0.73 } // in parts of the area that always shows
+
+  /** One picture of `size` pixels. Whatever shape the phone cuts, the middle `shown` pixels stay. */
+  const draw = async (size: number, shown: number, layers: 'both' | 'board' | 'bram' = 'both') => {
+    const edge = (size - shown) / 2
+    const figure = sharp(bram.picture).resize({ height: Math.round(bram.height * shown) })
+    const { data, info } = await figure.png().toBuffer({ resolveWithObject: true })
+    const left = Math.round(edge + bram.x * shown - info.width / 2)
+    const top = Math.round(edge + bram.y * shown - info.height / 2)
+    const cut = { left: Math.max(0, -left), top: Math.max(0, -top) }
+    const seen = await sharp(data)
+      .extract({
+        ...cut,
+        width: Math.min(info.width, size - left) - cut.left,
+        height: Math.min(info.height, size - top) - cut.top,
+      })
+      .toBuffer()
+    const square = shown / 4
+    const squares = Array.from({ length: 64 }, (_, i) => ({ column: i % 8, row: Math.floor(i / 8) }))
+      .filter(({ column, row }) => (column + row) % 2 === 1)
+      .map(({ column, row }) => `<rect x="${edge + (column - 2) * square}" y="${edge + (row - 2) * square}" width="${square}" height="${square}"/>`)
+    const board = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
+      <radialGradient id="light" gradientUnits="userSpaceOnUse" cx="${size / 2}" cy="${edge + shown * 0.4}" r="${shown * 0.72}">
+        <stop offset="0" stop-color="#a08bff"/><stop offset="0.55" stop-color="#6a50d8"/><stop offset="1" stop-color="#35277f"/>
+      </radialGradient>
+      <rect width="100%" height="100%" fill="url(#light)"/><g fill="#160c4a" opacity="0.28">${squares.join('')}</g></svg>`
+    const clear = { width: size, height: size, channels: 4 as const, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+    const pictures = [
+      ...(layers === 'bram' ? [] : [{ input: Buffer.from(board), left: 0, top: 0 }]),
+      ...(layers === 'board' ? [] : [{ input: seen, left: Math.max(0, left), top: Math.max(0, top) }]),
+    ]
+    return sharp({ create: clear }).composite(pictures).png().toBuffer()
+  }
+
+  const small = { palette: true, quality: 95, effort: 10 } // every visitor's phone saves these
+  const web = (name: string) => join(ROOT, 'public/icons', `${name}.png`)
+  const android = (name: string) => join(ROOT, 'android/app/src/main/res/drawable-xxxhdpi', `${name}.webp`)
+  for (const size of [192, 512]) {
+    const corners = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="100%" height="100%" rx="${size * 0.2}"/></svg>`)
+    await sharp(await draw(size, size)).composite([{ input: corners, blend: 'dest-in' }]).png(small).toFile(web(`icon-${size}`))
+  }
+  // Android may cut off everything outside the middle 80%. An iPhone rounds the corners itself
+  await sharp(await draw(512, 410)).removeAlpha().png(small).toFile(web('icon-maskable-512'))
+  await sharp(await draw(180, 180)).removeAlpha().png(small).toFile(web('apple-touch-icon'))
+  // The app's icon has two layers of 108 parts each, of which the phone shows the middle 72
+  await sharp(await draw(432, 288, 'board')).removeAlpha().webp({ quality: 90 }).toFile(android('ic_launcher_background'))
+  await sharp(await draw(432, 288, 'bram')).webp({ quality: 90, alphaQuality: 100 }).toFile(android('ic_launcher_foreground'))
+  console.log('The app icon: 4 for the web, 2 layers for Android')
+}
+
 /** Cuts a thing without army cloth out of its white background. `low` is how light its shadow must be, near the ground. */
 async function cutThing(file: string, low: number, high = 185, ground = Infinity): Promise<Buffer> {
   const edge = 7
@@ -286,18 +345,19 @@ async function pack(folder: string, settings: Settings) {
 }
 
 /** Cuts one figure out and dresses it for both armies. */
-async function cutOut(file: string, name: string, settings: Settings): Promise<Figure> {
+async function cutOut(file: string, name: string, settings: Settings, zoom = 1): Promise<Figure> {
   const { edge = 0 } = settings
   const { scale = 1, right: moved = 0, ...own } = settings.pictures?.[name] ?? {}
   const { shadow = SHADOW.light, hole = HOLE.below, gap = HOLE.above } = { ...settings, ...own }
   const room = edge + 2 // around the picture, for the edge
-  const { data, info } = await sharp(file)
-    .removeAlpha()
+  const painted = sharp(file).removeAlpha()
+  if (zoom > 1) painted.resize({ width: (await sharp(file).metadata()).width * zoom })
+  const { data, info } = await sharp(await painted.png().toBuffer())
     .extend({ top: room, bottom: room, left: room, right: room, background: '#fff' })
     .raw()
     .toBuffer({ resolveWithObject: true })
   const { width, height } = info
-  const alpha = await soften(findFigure(data, width, height, shadow, hole, gap, settings.coolShadow), width, height)
+  const alpha = await soften(findFigure(data, width, height, shadow, hole, gap, settings.coolShadow), width, height, zoom > 1 ? zoom + 2 : 1)
 
   const outline = grow(alpha, width, edge)
 
@@ -415,15 +475,19 @@ function removeSpecks(figure: Buffer, width: number): void {
   }
 }
 
-/** Takes one pixel off the edge, where white shines through, and smooths it. */
-async function soften(figure: Buffer, width: number, height: number): Promise<Buffer> {
-  const smaller = Buffer.from(figure)
-  for (let i = 0; i < figure.length; i++) {
-    const x = i % width
-    const inside =
-      x > 0 && x < width - 1 && i >= width && i < figure.length - width &&
-      figure[i - 1] && figure[i + 1] && figure[i - width] && figure[i + width]
-    if (!inside) smaller[i] = 0
+/** Takes `off` pixels off the edge, where white shines through, and smooths it. */
+async function soften(figure: Buffer, width: number, height: number, off = 1): Promise<Buffer> {
+  let smaller = figure
+  for (let n = 0; n < off; n++) {
+    const before = smaller
+    smaller = Buffer.from(before)
+    for (let i = 0; i < before.length; i++) {
+      const x = i % width
+      const inside =
+        x > 0 && x < width - 1 && i >= width && i < before.length - width &&
+        before[i - 1] && before[i + 1] && before[i - width] && before[i + width]
+      if (!inside) smaller[i] = 0
+    }
   }
   return sharp(smaller, { raw: { width, height, channels: 1 } }).blur(0.8).extractChannel(0).raw().toBuffer()
 }

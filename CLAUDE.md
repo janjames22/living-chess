@@ -13,7 +13,7 @@ A phone-first chess game where every piece is a character that acts out its own 
 | `npm run e2e` | Play the game in a phone-sized browser (Playwright) |
 | `npm run lint` | Lint (oxlint) |
 | `npm run build` | Type-check and build |
-| `npm run art` | Turn `art/raw` pictures into the game's sprite sheets |
+| `npm run art` | Turn `art/raw` pictures into the game's sprite sheets and the app's icon |
 | `npm run android` | Build the game and copy it into the Android app. Then `cd android && ./gradlew installDebug` puts it on a connected phone |
 
 The project template has `dev`, `lint` and `build`. Milestone 0 adds `test` and `e2e`. Milestone 5 adds `art`. Milestone 7 adds `android`.

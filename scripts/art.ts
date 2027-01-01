@@ -6,7 +6,7 @@
 // are only read. src/board/artSheets.json tells the game where everything is.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import sharp from 'sharp'
+import sharp, { type Sharp } from 'sharp'
 
 interface Settings {
   piece: string
@@ -58,6 +58,9 @@ const SPECK = 400 // anything smaller that is not joined to the figure is a left
 // Background between a spear and an arm. In the upper half, eyes and shiny helmets have smaller white spots
 const HOLE = { white: 240, above: 1200, below: 12 }
 
+const TILES = { 'square-light': [0xee, 0xdc, 0xb3], 'square-dark': [0xa9, 0x7a, 0x52] }
+const BEAM = { left: 200, top: 28, width: 400, height: 198 } // from one brass strip to the other
+
 const sheets: Record<string, object> = {}
 for (const folder of readdirSync(RAW).sort()) {
   const settingsFile = join(RAW, folder, 'art.json')
@@ -66,6 +69,66 @@ for (const folder of readdirSync(RAW).sort()) {
   sheets[settings.piece] = await pack(folder, settings)
 }
 writeFileSync(join(ROOT, 'src/board/artSheets.json'), `${JSON.stringify(sheets, null, 2)}\n`)
+await makeScene()
+
+/** The board's tiles and rim, the backdrop and the two props: one file each, public/art/scene-<name>.webp. */
+async function makeScene(): Promise<void> {
+  const raw = (name: string) => join(RAW, 'scene', `${name}.png`)
+  const save = async (name: string, picture: Sharp, quality = 88) => {
+    const info = await picture.webp({ quality, effort: 6 }).toFile(join(ROOT, 'public/art', `scene-${name}.webp`))
+    console.log(`scene-${name}.webp: ${info.width} × ${info.height}, ${Math.round(info.size / 1024)} kB`)
+  }
+
+  await save('backdrop', sharp(raw('backdrop')).linear(1.25, 3), 80)
+
+  // The tiles keep their grain and edges, but on average they are the board's own colours
+  for (const [name, colour] of Object.entries(TILES)) {
+    const size = 192
+    const tile = sharp(raw(name)).removeAlpha().resize(size, size).greyscale()
+    const grain = await tile.clone().raw().toBuffer()
+    const sheen = await tile.clone().blur(24).raw().toBuffer() // light in one corner would show on every square
+    const pixels = Buffer.alloc(size * size * 3)
+    for (let i = 0; i < pixels.length; i++) {
+      const at = Math.floor(i / 3)
+      pixels[i] = Math.min(255, (colour[i % 3] * grain[at]) / sheen[at])
+    }
+    await save(name, sharp(pixels, { raw: { width: size, height: size, channels: 3 } }))
+  }
+
+  // A piece of the beam and its mirror image, so copies side by side have no seam
+  const { left, top, width, height } = BEAM
+  const beam = await sharp(raw('rim')).removeAlpha().extract({ left, top, width, height }).linear(1.5, 0).png().toBuffer()
+  const mirrored = await sharp(beam).flop().png().toBuffer()
+  const pair = await sharp({ create: { width: width * 2, height, channels: 3, background: '#000' } })
+    .composite([{ input: beam, left: 0, top: 0 }, { input: mirrored, left: width, top: 0 }])
+    .png()
+    .toBuffer()
+  await save('rim', sharp(pair).resize({ height: 64 }))
+
+  // The fire bowl is grey itself, so below its rim darker grey can be shadow, too
+  for (const [name, low] of [['prop-left', 150], ['prop-right', 110]] as const) {
+    const edge = 7
+    const room = edge + 2
+    const { data, info } = await sharp(raw(name))
+      .removeAlpha()
+      .extend({ top: room, bottom: room, left: room, right: room, background: '#fff' })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    const find = (shadow: number, from: number) =>
+      findFigure(data, info.width, info.height, shadow, HOLE.below, HOLE.above, shadow, from)
+    const [light, dark] = [find(185, 0.4), find(low, 0.71)]
+    const alpha = await soften(light.map((value, i) => Math.min(value, dark[i])) as Buffer, info.width, info.height)
+    const outline = grow(alpha, info.width, edge)
+    const pixels = Buffer.alloc(alpha.length * 4)
+    for (let i = 0; i < alpha.length; i++) {
+      const share = alpha[i] / 255
+      for (let c = 0; c < 3; c++) pixels[i * 4 + c] = data[i * 3 + c] * share + ARMIES[1].edge[c] * (1 - share)
+      pixels[i * 4 + 3] = outline[i]
+    }
+    const cut = await sharp(pixels, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer()
+    await save(name, sharp(cut).trim().resize({ height: 216 }))
+  }
+}
 
 async function pack(folder: string, settings: Settings) {
   const names = readdirSync(join(RAW, folder))
@@ -198,6 +261,7 @@ function findFigure(
   below: number,
   above: number,
   coolShadow = shadow,
+  from = SHADOW.from,
 ): Buffer {
   const figure = Buffer.alloc(width * height, 255)
   const seen = new Uint8Array(width * height)
@@ -206,7 +270,7 @@ function findFigure(
   const isShadow = (i: number) => {
     const least = whiteness(i)
     const most = Math.max(data[i * 3], data[i * 3 + 1], data[i * 3 + 2])
-    return i > seen.length * SHADOW.from && least >= (data[i * 3 + 2] > data[i * 3 + 1] ? coolShadow : shadow) && most - least <= SHADOW.colour
+    return i > seen.length * from && least >= (data[i * 3 + 2] > data[i * 3 + 1] ? coolShadow : shadow) && most - least <= SHADOW.colour
   }
 
   const flood = (start: number, white: number): number[] => {

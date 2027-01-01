@@ -33,6 +33,16 @@ body {
   -webkit-user-select: none;
 }
 
+/* The painted courtyard. It is taller than the screen, so its towers rise above the board.
+   Without the picture, the plain background stays */
+body::before {
+  position: fixed;
+  z-index: -1;
+  inset: -30% 0 0;
+  background: url('/art/scene-backdrop.webp') center bottom / cover no-repeat;
+  content: '';
+}
+
 /* The whole screen, minus any notch or rounded corners. On a wide screen it is
    only as wide as the board can be: the height minus everything else */
 .app {
@@ -186,6 +196,31 @@ body {
 
 .controls {
   order: 2;
+  position: relative;
+}
+
+/* A fire bowl and a treasure chest, in the spare room between the board and the buttons */
+@media (max-aspect-ratio: 9 / 15) {
+  .controls::before,
+  .controls::after {
+    position: absolute;
+    bottom: 100%;
+    width: 84px;
+    height: clamp(0px, (100dvh - 180px - 106.25vw) / 2, 72px);
+    background: center bottom / contain no-repeat;
+    content: '';
+    pointer-events: none;
+  }
+
+  .controls::before {
+    left: 12px;
+    background-image: url('/art/scene-prop-left.webp');
+  }
+
+  .controls::after {
+    right: 12px;
+    background-image: url('/art/scene-prop-right.webp');
+  }
 }
 
 /* The pictures have empty edges, so they can overlap: 15 pieces fit on a small

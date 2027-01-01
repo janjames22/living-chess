@@ -27,19 +27,77 @@ const LONGEST_WAIT_MS = 8000
 export const SHEETS: Partial<Record<PieceSymbol, Sheet>> = sheets
 const images = new Map<PieceSymbol, HTMLImageElement>()
 
+/** The painted board. The backdrop and the props are in index.css. */
+export const BOARD_ART = {
+  light: 'scene-square-light.webp',
+  dark: 'scene-square-dark.webp',
+  rim: 'scene-rim.webp',
+}
+type BoardImages = Record<keyof typeof BOARD_ART, HTMLImageElement>
+let boardImages: BoardImages | null = null
+
 /** Loads every sheet. Call it once, before the first board: art never arrives in the middle of a game. */
 export async function loadArt(): Promise<void> {
   const loaded = new Map<PieceSymbol, HTMLImageElement>()
-  const all = Promise.allSettled(
-    Object.entries(SHEETS).map(async ([type, { file }]) => {
-      const image = new Image()
-      image.src = `${import.meta.env.BASE_URL}art/${file}`
-      await image.decode()
-      loaded.set(type as PieceSymbol, image)
+  let board: BoardImages | null = null
+  const all = Promise.allSettled([
+    ...Object.entries(SHEETS).map(async ([type, { file }]) => {
+      loaded.set(type as PieceSymbol, await load(file))
     }),
-  )
+    // All of the board or nothing: a half-painted one would look broken
+    Promise.all([load(BOARD_ART.light), load(BOARD_ART.dark), load(BOARD_ART.rim)]).then(([light, dark, rim]) => {
+      board = { light, dark, rim }
+    }),
+  ])
   await Promise.race([all, new Promise((resolve) => setTimeout(resolve, LONGEST_WAIT_MS))])
   for (const [type, image] of loaded) images.set(type, image)
+  boardImages = board
+}
+
+async function load(file: string): Promise<HTMLImageElement> {
+  const image = new Image()
+  image.src = `${import.meta.env.BASE_URL}art/${file}`
+  await image.decode()
+  return image
+}
+
+/**
+ * Draws the painted board with its rim around it: 8 squares of `square` pixels
+ * and a rim of `rim` pixels on every side. Returns false if its art is not there.
+ */
+export function drawPaintedBoard(context: CanvasRenderingContext2D, square: number, rim: number): boolean {
+  if (!boardImages) return false
+  const { light, dark, rim: beam } = boardImages
+  const side = square * 8 + rim * 2
+  const length = (beam.width / beam.height) * rim
+  context.imageSmoothingQuality = 'high'
+
+  const drawBeam = () => {
+    for (let x = 0; x < side; x += length) context.drawImage(beam, x, 0, length, rim)
+  }
+  const turned = (draw: () => void, ...matrix: [number, number, number, number, number, number]) => {
+    context.save()
+    context.transform(...matrix)
+    draw()
+    context.restore()
+  }
+  turned(drawBeam, 0, 1, 1, 0, 0, 0) // left
+  turned(drawBeam, 0, 1, 1, 0, side - rim, 0) // right
+  drawBeam()
+  turned(drawBeam, 1, 0, 0, 1, 0, side - rim) // bottom
+
+  for (let row = 0; row < 8; row++) {
+    for (let column = 0; column < 8; column++) {
+      const tile = (row + column) % 2 === 0 ? light : dark
+      // Every other pair is mirrored, so the grain doesn't repeat. Never upside down: light comes from above
+      const mirror = (row * 3 + (column >> 1)) % 2 === 1
+      const [x, y] = [rim + column * square, rim + row * square]
+      const draw = () => context.drawImage(tile, 0, 0, square, square)
+      if (mirror) turned(draw, -1, 0, 0, 1, x + square, y)
+      else turned(draw, 1, 0, 0, 1, x, y)
+    }
+  }
+  return true
 }
 
 /** The sheet of a piece, if it has painted art that is ready to draw. */

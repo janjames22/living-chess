@@ -27,7 +27,7 @@ export function startBoard(
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    backgroundColor: '#1e1b2e',
+    transparent: true, // the backdrop in index.css shines through beside the board
     banner: false,
     scale: {
       mode: Phaser.Scale.NONE,

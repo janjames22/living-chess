@@ -15,8 +15,12 @@ import {
   squareCorner,
   type BoardLayout,
 } from './layout'
+import { drawPaintedBoard } from './paintedArt'
 
-// Placeholder colours until the painted squares arrive in milestone 5
+const BOARD_TEXTURE = 'board'
+const RIM = 0.25 // squares. The canvas shows this much above and below the board, and a close-up on every side
+
+// The plain squares, for when the painted ones do not load
 const LIGHT_SQUARE = 0xeedcb3
 const DARK_SQUARE = 0xa97a52
 const LIGHT_INK = '#eedcb3'
@@ -37,6 +41,7 @@ export class BoardScene extends Phaser.Scene {
   private readonly stage: Stage
   private layout: BoardLayout = fitBoard(0, 0)
   private squares!: Phaser.GameObjects.Graphics
+  private painted: Phaser.GameObjects.Image | null = null
   private markers!: Phaser.GameObjects.Graphics
   private fileLabels: Phaser.GameObjects.Text[] = []
   private rankLabels: Phaser.GameObjects.Text[] = []
@@ -129,6 +134,7 @@ export class BoardScene extends Phaser.Scene {
   /** Draws everything at the size of the screen. Runs at the start and on every resize. */
   private drawBoard(): void {
     this.layout = this.fit()
+    this.paintBoard()
     this.drawSquares()
     this.pieces.resize(this.layout)
     this.showHand()
@@ -182,12 +188,28 @@ export class BoardScene extends Phaser.Scene {
     }
   }
 
+  /** The painted tiles and rim, at the size they are shown. Both players see the same tiles, so turning changes nothing. */
+  private paintBoard(): void {
+    const { square, left, top } = this.layout
+    this.painted?.destroy()
+    this.painted = null
+    if (this.textures.exists(BOARD_TEXTURE)) this.textures.remove(BOARD_TEXTURE)
+    if (square === 0) return
+
+    const rim = Math.ceil(square * RIM)
+    const side = square * 8 + rim * 2
+    const texture = this.textures.createCanvas(BOARD_TEXTURE, side, side)
+    if (!texture || !drawPaintedBoard(texture.context, square, rim)) return
+    texture.refresh()
+    this.painted = this.add.image(left - rim, top - rim, BOARD_TEXTURE).setOrigin(0).setDepth(-1)
+  }
+
   private drawSquares(): void {
     const { squares, layout } = this
     const { square } = layout
 
     squares.clear()
-    for (let rank = 0; rank < 8; rank++) {
+    for (let rank = 0; rank < 8 && !this.painted; rank++) {
       for (let file = 0; file < 8; file++) {
         const corner = squareCorner(layout, file, rank)
         squares.fillStyle(isLightSquare(file, rank) ? LIGHT_SQUARE : DARK_SQUARE, 1)

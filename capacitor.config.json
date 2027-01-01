@@ -1,0 +1,12 @@
+{
+  "appId": "io.github.janjames22.livingchess",
+  "appName": "Living Chess",
+  "webDir": "dist-android",
+  "backgroundColor": "#1e1b2e",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

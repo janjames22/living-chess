@@ -10,9 +10,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test",
-    "art": "node scripts/art.ts"
+    "art": "node scripts/art.ts",
+    "android": "tsc -b && vite build --mode android --outDir dist-android && cap sync android"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "@supabase/supabase-js": "^2.121.0",
     "chess.js": "^1.4.0",
     "js-chess-engine": "^2.4.6",
@@ -22,6 +25,7 @@
     "zustand": "^5.1.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

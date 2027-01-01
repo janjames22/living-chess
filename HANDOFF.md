@@ -1,7 +1,7 @@
 # Handoff: Living Chess (working title)
 
-**Status, 1 January 2027:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web. Quick match with a stranger is there too, so all of milestone 6 is built.
-**Next:** the owner tries the clocks, emotes, away sign and quick match between two phones. Milestone 5, the final art, has begun with a free model on the owner's Mac instead of fal.ai (section 8). The owner then chose a 3D look and the 3D Pip in `art/raw/pip/rest-1.png`. All 11 of his 3D pictures are in the game. The owner approved him on 1 January 2027. Bram's 11 pictures are in the game on the owner's Mac too, and the owner approved him on 1 January 2027. Vesna is in the game there too, also approved that day. So is Orla, approved the same day. So is Dolm, approved the same day. So is Aldric, approved the same day, so all six characters are done. The scene is in the game on the owner's Mac, approved the same day. So are the effects and icons, the last art of milestone 5, approved the same day. The owner had all the new art put on the web on 1 January 2027. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open.
+**Status, 1 January 2027:** milestones 1 to 4 are built, and milestone 4, online with a friend, is done. The game is live at https://janjames22.github.io/living-chess/. The owner played an online game there between two phones, one on Wi-Fi and one on mobile data, and it worked. The real server refused an illegal move, an out-of-turn move and a repeated move sent straight to it. On a real phone, the owner has not yet played a whole two-person game on one phone, which milestone 1 waits for, timed level 5, or installed the game. Milestone 6 has begun: online games have clocks, six emotes and a sign when the rival is away, on the real server and the web. Quick match with a stranger is there too, so all of milestone 6 is built. Milestone 7 has begun: the Android app builds and runs on an emulator, but it has not been on a real phone yet. It is on the branch `android-app`, not on `main`.
+**Next:** the owner tries the clocks, emotes, away sign and quick match between two phones. Milestone 5, the final art, has begun with a free model on the owner's Mac instead of fal.ai (section 8). The owner then chose a 3D look and the 3D Pip in `art/raw/pip/rest-1.png`. All 11 of his 3D pictures are in the game. The owner approved him on 1 January 2027. Bram's 11 pictures are in the game on the owner's Mac too, and the owner approved him on 1 January 2027. Vesna is in the game there too, also approved that day. So is Orla, approved the same day. So is Dolm, approved the same day. So is Aldric, approved the same day, so all six characters are done. The scene is in the game on the owner's Mac, approved the same day. So are the effects and icons, the last art of milestone 5, approved the same day. The owner had all the new art put on the web on 1 January 2027. Before telling many people about the game: CAPTCHA for guests (section 7) and a look at the Supabase plan. The three phone checks are still open. For milestone 7, next: the app on the owner's phone, and an icon with the painted Bram.
 **Code:** [janjames22/living-chess](https://github.com/janjames22/living-chess) on GitHub. It is public, so keep keys and private details out of every file, including this one.
 
 `CLAUDE.md` holds the standing rules. This file holds the design, the plan and the progress. Keep both in the project's main folder.
@@ -30,6 +30,7 @@ All three use the full rules: castling, en passant, promotion with a choice of p
 | Screen | Portrait phone first, then desktop | Proposed |
 | Tools | React, Supabase and Capacitor, which the owner has already shipped to Google Play, plus Phaser 4 for the board | Proposed |
 | On the web | The game may be on the web, through GitHub Pages | Owner |
+| Android app ID | `io.github.janjames22.livingchess`. It can't change after the first upload to Google Play | Proposed |
 | Sign-in | Play as a guest, no account needed | Proposed |
 | Chat | Six fixed emotes and no typing, so nobody has to moderate messages | Proposed |
 
@@ -205,6 +206,15 @@ It also handles cancelling a room that is still empty. The rules are in `supabas
 
 **On the web.** GitHub Pages is on, with GitHub Actions as its source. Every push to `main` puts the game on https://janjames22.github.io/living-chess/ (`.github/workflows/pages.yml`).
 
+**The Android app.** Capacitor 9 puts the built game in an app. `capacitor.config.json` holds its name and ID, and `android/` is the app's own project. `npm run android` builds the game in Vite's mode `android`, into `dist-android`.
+
+- That mode has no service worker. The app has every file inside, and a saved copy would hide the next update.
+- The app's page is `https://localhost`, so an invite link uses `VITE_WEB_ADDRESS` from `.env.android`. The friend's link opens the web game. To make links open the app, a file must stand at the top of the web address, so outside this project.
+- The browser inside an app has no share window, so "Send the link" copies the link. A real share window needs `@capacitor/share` (a new dependency, so ask first).
+- `MainActivity.java` makes the back button close the open window first, and then leave the game. `BackButtonTest.java` checks it on an emulator: `./gradlew connectedDebugAndroidTest`. On a real phone this test removes the game and its saved data afterwards.
+- Backup is off, because it would copy the guest's sign-in to Google and the next phone.
+- The icon is still the stand-in Bram from `public/icons`.
+
 ## 8. Art
 
 ### What the skill is
@@ -358,7 +368,10 @@ It can start any time after milestone 2.
 
 ### Milestone 7: Android
 
-- [ ] Capacitor build, app icon, sound, store page
+- [x] Capacitor build that plays offline and online
+- [ ] App icon with the painted Bram, also for the web
+- [ ] Sound
+- [ ] Signed build for Google Play, and the store page
 - [ ] Data deletion, reusing the approach from the owner's earlier Play Store app
 
 **Done when** testers can install it from Google Play closed testing.
@@ -418,6 +431,9 @@ These came up on 29 December 2026 during milestones 0 to 3. The last four happen
 | The server function runs in Deno, which needs `.ts` at the end of imports and gets chess.js from its own `deno.json` | Keep the chess.js version there the same as in `package.json`. Type-checking the app does not cover `index.ts` |
 | An iPhone opens a room link in Safari, not in the installed app | The friend can type the code in the app instead |
 | The Supabase library's `region` option sends a header that the function does not allow from a browser, so every request fails there, but not in Node | `supabaseServer.ts` puts the region in the address instead. Try changes to online play in a real browser against the real server too |
+| iCloud Drive copies files while the Android app is being built, such as `MainActivity 2.dex`, and the build fails with "defined multiple times" | `android/build.gradle` puts the build output in `~/Library/Caches/living-chess-android` when the project is in iCloud. Don't use `npx cap run android`, which looks for the app in the old place. Use `./gradlew installDebug` |
+| The Google emulator images need a licence that only the owner may accept | `system-images;android-37.0;default;arm64-v8a` needs no new one and is installed on the owner's Mac (1.9 GB). Make a phone of 1080 × 1920 at density 480, which is 360 × 640 |
+| A Gradle command piped into `tail` reports success when the build failed | Write the output to a file and look at Gradle's own exit code |
 
 ## 11. Questions for the owner
 
@@ -448,6 +464,7 @@ Add the newest line at the top.
 
 | Date | What was done | Next |
 |---|---|---|
+| 1 Jan 2027 | Milestone 7 begun: the Android app, as section 7 now describes. New dependencies: `@capacitor/core`, `@capacitor/android` and `@capacitor/cli`. Looked at it on an Android 17 emulator at 360 × 640: opening in airplane mode, a bot move, a capture, closing and reopening, the keyboard, sideways, and a real room that was closed again. Back left the whole game while a window was open; that is fixed and has a test. iCloud broke one build; that is fixed too. All unit tests and all 25 browser tests pass. Not tried: a real phone, a whole online game in the app, and older Android versions | The app on the owner's phone. Then the icon |
 | 1 Jan 2027 | Merged `painted-pip` into `main`, so all the painted art is live. Checked the live page in a phone-sized browser: a capture, the New game window, and opening it again with no internet. No online game was played on the live page | Milestone 5 needs its name test: someone new names all six pieces at 45 px. The owner looks at how smoothly it runs on a phone. Then milestone 7 |
 | 1 Jan 2027 | Painted the five effects and four icons and put them in the game: dust, puff, hit spark, light bolt, a new slash for Vesna's captures, and a globe, two tokens, a robot and a gear. The online browser tests left every phone open and drawing, which slowed the later ones until they failed; they now close them. On a phone the canvas is solid again, which draws faster without a graphics chip. The menu icons load at the start, so a menu never uses the network. Looked at five captures and the New game window at 360 × 640 | The owner approved them. All 25 browser tests pass, also the online ones. Next: the new art on the web, if the owner says yes |
 | 1 Jan 2027 | Painted the scene and put it in the game: a castle courtyard at night, cream stone and brown wood tiles, a walnut rim with brass strips, a fire bowl and a treasure chest. Looked at the start, a picked-up piece and a capture at 360 × 640 and 390 × 844. In your own browser scripts, `skipScene()` taps the zoomed-in board, which can pick a piece up; the next tap on it puts it down. Without a graphics chip, as in the browser tests, the scene draws about 18 frames a second instead of 31, and three tests (one offline, two online) went over their time limits in a full run; each passes alone. With the Mac's graphics chip there was no slowdown. Not measured on a phone. The owner approved the scene | The effects and icons |

@@ -36,6 +36,19 @@ A phone does this only for an address that starts with `https://`, so not for th
 - **Android:** open it in Chrome, tap ⋮, then Add to Home screen, then Install.
 - **iPhone:** open it in Safari, tap Share, then Add to Home Screen. Start it once from its new icon while the phone still has internet.
 
+## Android app
+
+The folder `android/` holds the app around the game. It needs Java 21 or newer and the Android SDK, and a file `android/local.properties` with one line: `sdk.dir=` and the SDK's folder.
+
+```bash
+npm run android                        # build the game and copy it into the app
+cd android && ./gradlew installDebug   # build the app and put it on the connected phone
+```
+
+On the phone, first turn on USB debugging (Settings > Developer options) and connect it to the computer. After every change to the game, run both commands again.
+
+`./gradlew assembleDebug` only builds the app. The file is then `android/app/build/outputs/apk/debug/app-debug.apk`, or `~/Library/Caches/living-chess-android/app/outputs/apk/debug/app-debug.apk` when the project is in iCloud Drive.
+
 ## Check it
 
 ```bash

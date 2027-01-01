@@ -14,8 +14,9 @@ A phone-first chess game where every piece is a character that acts out its own 
 | `npm run lint` | Lint (oxlint) |
 | `npm run build` | Type-check and build |
 | `npm run art` | Turn `art/raw` pictures into the game's sprite sheets |
+| `npm run android` | Build the game and copy it into the Android app. Then `cd android && ./gradlew installDebug` puts it on a connected phone |
 
-The project template has `dev`, `lint` and `build`. Milestone 0 adds `test` and `e2e`. Milestone 5 adds `art`.
+The project template has `dev`, `lint` and `build`. Milestone 0 adds `test` and `e2e`. Milestone 5 adds `art`. Milestone 7 adds `android`.
 
 ## Tools
 
@@ -36,6 +37,7 @@ src/bot/      bot worker and difficulty levels
 src/online/   Supabase client and game sync
 src/ui/       React screens
 supabase/     database migrations and server functions
+android/      the Android app around the game (Capacitor)
 art/raw/      original generated pictures (keep them, never edit them)
 public/art/   sprite sheets the game loads (built by npm run art)
 ```

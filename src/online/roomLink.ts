@@ -3,8 +3,11 @@ import { readCode } from '../../supabase/functions/game-action/protocol'
 // After the #, so the code never reaches the web server that hosts the app
 const START = '#join='
 
-/** A link that opens the app and joins this room. */
-export function roomLink(code: string, page: string = window.location.href): string {
+/** Where the game is for everyone. The Android app's own pages exist only inside that phone. */
+const webAddress = () => import.meta.env.VITE_WEB_ADDRESS || window.location.href
+
+/** A link that opens the game and joins this room. */
+export function roomLink(code: string, page: string = webAddress()): string {
   const url = new URL(page)
   url.search = ''
   url.hash = START + code

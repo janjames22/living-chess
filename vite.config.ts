@@ -5,11 +5,13 @@ import { defineConfig } from 'vitest/config'
 const BACKGROUND = '#1e1b2e' // --background in src/index.css
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     // Lets a phone install the built app and open it with no internet
     VitePWA({
+      // The Android app already has every file inside. A saved copy would hide the next update
+      disable: mode === 'android',
       // A new version is fetched quietly and shows the next time the game is opened.
       // Don't import `virtual:pwa-register`: that would reload the page in the middle of a game
       registerType: 'autoUpdate',
@@ -43,4 +45,4 @@ export default defineConfig({
     // The phone tests in e2e/ belong to Playwright: npm run e2e
     include: ['src/**/*.test.{ts,tsx}'],
   },
-})
+}))

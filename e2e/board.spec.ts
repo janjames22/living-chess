@@ -218,6 +218,55 @@ test.describe('playing', () => {
     await expectBoard(page, start, chess)
   })
 
+  test('the game can be heard, until the player turns the sound off', async ({ page }) => {
+    // Writes down how long every sound is that the page really starts, in milliseconds
+    await page.addInitScript(() => {
+      const heard: number[] = []
+      const speakers: AudioContext[] = []
+      Object.assign(window, { heard, speakers })
+      window.AudioContext = class extends AudioContext {
+        constructor(options?: AudioContextOptions) {
+          super(options)
+          speakers.push(this)
+        }
+      }
+      const { start } = AudioBufferSourceNode.prototype
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.context.state === 'running') heard.push(Math.round(this.buffer!.duration * 1000))
+        return start.apply(this, args)
+      }
+    })
+    await page.reload()
+    const board = page.getByTestId('board')
+    await expect(board).toHaveAttribute('data-ready', 'true')
+    const heard = () => page.evaluate(() => (window as unknown as { heard: number[] }).heard)
+    const chess = new Chess()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    const sound = settings.getByRole('checkbox', { name: 'Sound effects' })
+
+    await play(page, chess, 'e2e4 d7d5 e4d5')
+    await expect(board).toHaveAttribute('data-acting', 'false')
+    const [step, jab, puff] = [110, 200, 380]
+    expect(await heard()).toEqual(expect.arrayContaining([step, jab, puff]))
+    // Phaser would open a second one that plays nothing, and keeps the phone busy after the player has left
+    expect(await page.evaluate(() => (window as unknown as { speakers: unknown[] }).speakers.length)).toBe(1)
+
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(sound).toBeChecked()
+    await settings.getByText('Sound effects').click()
+    await expect(sound).not.toBeChecked()
+    await page.screenshot({ path: 'test-results/settings-sound.png' })
+    await settings.getByRole('button', { name: 'Done' }).click()
+    const before = (await heard()).length
+    await play(page, chess, 'd8d5')
+    await expect(board).toHaveAttribute('data-acting', 'false')
+    expect(await heard()).toHaveLength(before)
+
+    await page.reload()
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(sound).not.toBeChecked()
+  })
+
   test('the player sets the speed, and the app remembers it', async ({ page }) => {
     const start = await photograph(page)
     const chess = new Chess()

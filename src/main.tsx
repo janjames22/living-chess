@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { sceneMs } from './board/choreographer'
 import { loadArt } from './board/paintedArt'
+import { startSound } from './board/soundPlayer'
 import { createBot } from './bot/bot'
 import { seatBot } from './bot/seatBot'
 import { createBoardSide } from './core/boardSide'
@@ -22,6 +23,7 @@ const match = createMatch(game)
 const side = createBoardSide(game, stage, match)
 followPhone(stage)
 keepSettings(stage)
+startSound(stage)
 const reopen = keepGame(game, side, match)
 
 // Without the first two settings, from the file .env, the app has only the friend and bot games

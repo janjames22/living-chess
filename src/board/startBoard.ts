@@ -32,6 +32,7 @@ export function startBoard(
     transparent: start.width > start.height,
     backgroundColor: start.width > start.height ? undefined : '#141c36',
     banner: false,
+    audio: { noAudio: true }, // soundPlayer.ts plays the sounds
     scale: {
       mode: Phaser.Scale.NONE,
       width: start.width,

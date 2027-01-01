@@ -90,11 +90,19 @@ describe('saved settings', () => {
     const first = setUp().stage
     keepSettings(first, () => storage)
     expect(first.getState().speed).toBe('full')
+    expect(first.getState().sound).toBe(true)
     first.getState().choose('quick')
+    first.getState().setSound(false)
 
     const second = setUp().stage
     keepSettings(second, () => storage)
-    expect(second.getState().speed).toBe('quick')
+    expect(second.getState()).toMatchObject({ speed: 'quick', sound: false })
+  })
+
+  it('keep the speed from before there was sound', () => {
+    const { stage } = setUp()
+    keepSettings(stage, () => storageWith('{"speed":"quick"}'))
+    expect(stage.getState()).toMatchObject({ speed: 'quick', sound: true })
   })
 
   it.each(['', 'not json', 'null', '{}', '{"speed":"warp"}'])('fall back to Full from %j', (text) => {

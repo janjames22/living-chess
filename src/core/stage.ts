@@ -20,8 +20,11 @@ export interface StageState {
   acting: boolean
   /** The camera may move in on a fight. Not when a player is short of time. */
   closeUps: boolean
+  /** The player wants to hear the game. */
+  sound: boolean
   choose(choice: Speed): void
   setCalm(calm: boolean): void
+  setSound(sound: boolean): void
   /** Makes a move whose scene takes half the time, because the board is behind. */
   hurry(play: () => void): void
   /** The scene is over, or the player skipped it. */
@@ -43,8 +46,10 @@ export function createStage(game: Game, sceneMs: SceneMs): Stage {
     speed: 'full',
     acting: false,
     closeUps: true,
+    sound: true,
     choose: (choice) => set({ choice, speed: get().calm ? 'off' : choice }),
     setCalm: (calm) => set({ calm, speed: calm ? 'off' : get().choice }),
+    setSound: (sound) => set({ sound }),
     hurry(play) {
       const { speed } = get()
       if (speed === 'full') set({ speed: 'quick' })

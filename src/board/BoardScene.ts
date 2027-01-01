@@ -16,6 +16,7 @@ import {
   type BoardLayout,
 } from './layout'
 import { drawPaintedBoard } from './paintedArt'
+import { playSound } from './soundPlayer'
 
 const BOARD_TEXTURE = 'board'
 const RIM = 0.25 // squares. The canvas shows this much above and below the board, and a close-up on every side
@@ -94,8 +95,15 @@ export class BoardScene extends Phaser.Scene {
   /** Follows the session. It has already changed by now; the board only catches up. */
   private watchSession(): () => void {
     return this.session.subscribe((state, before) => {
-      if (state.selected !== before.selected) this.showHand()
-      if (state.events === before.events) return
+      if (state.selected !== before.selected) {
+        this.showHand()
+        if (state.selected) playSound('lift')
+      }
+      if (state.events === before.events) {
+        // Somebody gave up, ran out of time or agreed to a draw
+        if (state.result && !before.result) playSound(state.result.winner ? 'end' : 'draw')
+        return
+      }
 
       const step = stepBetween(before.events, state.events)
       if (step === 1) {

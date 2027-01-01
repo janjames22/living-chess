@@ -12,7 +12,7 @@ const ABOUT: Record<Speed, { name: string; text: string }> = {
 
 /** The button in the corner, and the window it opens. */
 export function Settings({ stage }: { stage: Stage }) {
-  const { choice, calm, choose } = useStore(stage)
+  const { choice, calm, choose, sound, setSound } = useStore(stage)
   const [open, setOpen] = useState(false)
   const group = useId()
 
@@ -52,6 +52,16 @@ export function Settings({ stage }: { stage: Stage }) {
               ? 'Your phone is set to reduce motion, so pieces just slide for now.'
               : 'Tap the board during a scene to skip it.'}
           </p>
+          <fieldset className="choices">
+            <legend>Sound</legend>
+            <label className="choice">
+              <input type="checkbox" checked={sound} onChange={() => setSound(!sound)} />
+              <span>
+                <b>Sound effects</b>
+                <small>Steps, fights, and a warning in check</small>
+              </span>
+            </label>
+          </fieldset>
           <div className="dialog-buttons">
             <button type="button" className="primary" onClick={() => setOpen(false)}>
               Done

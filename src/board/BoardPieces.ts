@@ -10,6 +10,7 @@ import { lengthOf, sceneFor, type Cue, type Effect, type Role } from './choreogr
 import { drawEffectsTexture } from './paintedArt'
 import { feetOf, feetWhileTurning, fitBoard, type BoardLayout } from './layout'
 import { PuppetCharacter } from './PuppetCharacter'
+import { playSound } from './soundPlayer'
 
 const TURN_MS = 500
 
@@ -241,6 +242,9 @@ export class BoardPieces {
         this.camera.zoomIn({ x, y: y - this.layout.square / 2 }, this.layout, cue.ms)
         break
       }
+      case 'sound':
+        playSound(cue.sound)
+        break
       case 'effect': {
         const character = cast[cue.on]
         if (character) this.playEffect(cue.effect, character, cue.ms)

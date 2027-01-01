@@ -20,6 +20,7 @@ function sceneOf(moves: string, startFen?: string) {
 const doing = <D extends Cue['do']>(cues: Cue[], what: D) =>
   cues.filter((cue): cue is Extract<Cue, { do: D }> => cue.do === what)
 const playing = (cues: Cue[], action: string) => doing(cues, 'play').filter((cue) => cue.action === action)
+const sounds = (cues: Cue[]) => doing(cues, 'sound').map(({ sound }) => sound)
 const effects = (cues: Cue[], effect: string) => doing(cues, 'effect').filter((cue) => cue.effect === effect)
 
 describe('a move', () => {
@@ -113,7 +114,9 @@ describe('the speed', () => {
 
   it('Off only slides', () => {
     const { event, king } = fight()
-    expect(sceneFor(event, king, 'off').map((cue) => cue.do)).toEqual(['slide'])
+    const cues = sceneFor(event, king, 'off')
+    expect(cues.filter((cue) => cue.do !== 'sound').map((cue) => cue.do)).toEqual(['slide'])
+    expect(sounds(cues)).toEqual(['place', 'puff'])
     expect(sceneMs(event, 'off')).toBe(250)
   })
 
@@ -121,6 +124,7 @@ describe('the speed', () => {
     const { event, king } = fight()
     expect(sceneFor(event, king, speed, true)).toEqual([
       expect.objectContaining({ do: 'slide', to: 'e4' }),
+      expect.objectContaining({ do: 'sound', sound: 'place' }), // nobody is taken, so no puff
     ])
     expect(sceneMs(event, speed, true)).toBe(250)
   })
@@ -161,6 +165,40 @@ describe('special moments', () => {
     expect(playing(byBishop, 'special').map(({ who }) => who)).toEqual(['king'])
     const mate = sceneOf('f2f3 e7e5 g2g4 d8h4').cues
     expect(playing(mate, 'yield')).toEqual([expect.objectContaining({ who: 'king' })])
+  })
+})
+
+describe('the sounds', () => {
+  it('give every character steps of its own', () => {
+    expect(sounds(sceneOf('e2e4').cues)).toEqual(['step', 'step', 'step', 'step'])
+    expect(sounds(sceneOf('g1f3').cues)).toEqual(['hoof', 'hoof', 'hoof', 'leap', 'gallopEnd'])
+    expect(sounds(sceneOf('e2e4 e7e5 f1a6').cues)).toEqual(['glide'])
+    expect(sounds(sceneOf('a2a4 h7h5 a1a3').cues)).toEqual(['stomp', 'stomp'])
+    expect(sounds(sceneOf('e2e4 e7e5 d1h5').cues)).toEqual(['dash', 'step'])
+    expect(sounds(sceneOf('e2e4 e7e5 e1e2').cues)).toEqual(['tread'])
+  })
+
+  it('fall together with what is on the screen', () => {
+    const { cues } = sceneOf('e2e4 d7d5 e4d5')
+    const at = (sound: string) => doing(cues, 'sound').find((cue) => cue.sound === sound)!.at
+    expect(at('jab')).toBe(effects(cues, 'hit')[0].at)
+    expect(at('puff')).toBe(effects(cues, 'puff')[0].at)
+  })
+
+  it.each([
+    ['e2e4 d7d5 f1b5', 'check'],
+    ['f2f3 e7e5 g2g4 d8h4', 'end'],
+  ])('say how it stands after %s', (moves, sound) => {
+    const { event, king, cues } = sceneOf(moves)
+    expect(sounds(cues).at(-1)).toBe(sound)
+    expect(sounds(sceneFor(event, king, 'off'))).toEqual(['place', sound])
+  })
+
+  it('say that nobody won, before the scene is over', () => {
+    const { event, cues } = sceneOf('b6c7', 'k7/8/1Q6/8/8/8/8/4K3 w - - 0 1')
+    expect(event.outcome).toBe('stalemate')
+    expect(doing(cues, 'sound').at(-1)).toMatchObject({ sound: 'draw' })
+    expect(doing(cues, 'sound').at(-1)!.at).toBeLessThan(lengthOf(cues))
   })
 })
 

@@ -6,6 +6,7 @@ import type { Speed } from '../core/stage'
 import type { Action } from './CharacterView'
 import { fileAndRank } from './layout'
 import { ACTION_MS, wayCovered } from './poses'
+import type { Sound } from './sounds'
 
 /** The rook only acts when castling, the rival when it is taken, and the king when he is in check. */
 export type Role = 'mover' | 'rook' | 'rival' | 'king'
@@ -39,6 +40,7 @@ type Deed =
   | { do: 'effect'; effect: Effect; on: Role }
   /** The camera moves in on a square, or back out to the whole board. */
   | { do: 'zoom'; on: Square | null }
+  | { do: 'sound'; sound: Sound }
 
 /** Something that starts `at` and lasts `ms`, both in milliseconds. */
 export type Cue = Deed & { at: number; ms: number }
@@ -58,6 +60,11 @@ const ZOOM_OUT_MS = 300
 
 /** How far from its rival a character stops to strike, in squares. */
 const REACH: Record<PieceSymbol, number> = { p: 0.7, n: 0, b: 1, r: 0.75, q: 0.7, k: 0.65 }
+
+/** What a blow sounds like when it lands. Bram has none: he lands on his rival. */
+const BLOW: Record<Exclude<PieceSymbol, 'n'>, Sound> = { p: 'jab', b: 'zap', r: 'slam', q: 'slash', k: 'bonk' }
+/** The last step onto a square. Orla floats. */
+const LANDING: Record<PieceSymbol, Sound | null> = { p: 'step', n: 'gallopEnd', b: null, r: 'stomp', q: 'step', k: 'tread' }
 
 /** How long a character takes to cross this many squares. */
 export function travelMs(piece: PieceSymbol, squares: number): number {
@@ -106,12 +113,14 @@ export function choreograph(event: MoveEvent, king: Square): Cue[] {
 }
 
 /** The quick, plain version of a move, or of taking it back. */
-export function slideScene({ from, to, castle }: MoveEvent, back: boolean): Cue[] {
+export function slideScene({ from, to, castle, captured, outcome }: MoveEvent, back: boolean): Cue[] {
   const slides: Cue[] = [{ do: 'slide', who: 'mover', to: back ? from : to, at: 0, ms: SLIDE_MS }]
   if (castle) {
     const home = back ? castle.rookFrom : castle.rookTo
     slides.push({ do: 'slide', who: 'rook', to: home, at: 0, ms: SLIDE_MS })
   }
+  const sounds: (Sound | null)[] = ['place', !back && captured ? 'puff' : null, back ? null : outcomeSound(outcome)]
+  for (const sound of sounds) if (sound) slides.push({ do: 'sound', sound, at: SLIDE_MS * 0.8, ms: 0 })
   return slides
 }
 
@@ -148,10 +157,12 @@ function fight({ piece, from, to }: MoveEvent, rivalOn: Square, add: Add): numbe
   add(ready, ACTION_MS.attack, { do: 'play', who: 'mover', action: 'attack' })
   let hit = ready + HIT_MS
   if (piece === 'b') {
+    add(hit, 0, { do: 'sound', sound: 'cast' })
     add(hit, BOLT_MS, { do: 'bolt', from: 'mover', to: 'rival' })
     hit += BOLT_MS
   }
   add(hit, 160, { do: 'effect', effect: 'hit', on: 'rival' })
+  add(piece === 'q' ? hit - 40 : hit, 0, { do: 'sound', sound: BLOW[piece] })
   if (piece === 'q') add(hit - 40, 200, { do: 'effect', effect: 'slash', on: 'mover' })
   if (piece === 'r') add(hit, 120, { do: 'effect', effect: 'shake', on: 'mover' })
   fall(hit, add)
@@ -177,17 +188,21 @@ function closeUp(on: Square, near: number, over: number, add: Add): void {
 function fall(at: number, add: Add): void {
   add(at, ACTION_MS.defeat, { do: 'play', who: 'rival', action: 'defeat' })
   add(at + 120, 300, { do: 'effect', effect: 'puff', on: 'rival' })
+  add(at + 120, 0, { do: 'sound', sound: 'puff' })
 }
 
 /** Dolm walks around the king and plants his shield beside him. */
 function castle({ rookFrom, rookTo }: NonNullable<MoveEvent['castle']>, add: Add): number {
   const start = 150 // the king sets off first
-  const ms = travelMs('r', distance(rookFrom, rookTo))
+  const squares = distance(rookFrom, rookTo)
+  const ms = travelMs('r', squares)
   add(start, 0, { do: 'face', who: 'rook', toward: rookTo })
   add(start, ms, { do: 'travel', who: 'rook', to: rookTo, short: 0, around: true })
+  footsteps('stomp', squares, start, ms, add)
   const arrival = start + ms
   add(arrival, ACTION_MS.special, { do: 'play', who: 'rook', action: 'special' })
   add(arrival + ACTION_MS.special * 0.4, 250, { do: 'effect', effect: 'dust', on: 'rook' })
+  add(arrival + ACTION_MS.special * 0.4, 0, { do: 'sound', sound: 'shield' })
   return arrival + ACTION_MS.special
 }
 
@@ -196,12 +211,17 @@ function promote(type: PieceSymbol, at: number, add: Add): number {
   const change = at + ACTION_MS.special / 2 // when he is down
   add(at, ACTION_MS.special / 2, { do: 'play', who: 'mover', action: 'special' })
   add(change - 100, 450, { do: 'effect', effect: 'burst', on: 'mover' })
+  add(change - 100, 0, { do: 'sound', sound: 'promote' })
   add(change, 0, { do: 'become', type })
   add(change, ACTION_MS.rise, { do: 'play', who: 'mover', action: 'rise' })
   return change + ACTION_MS.rise
 }
 
 function react({ piece, to, promotion, outcome }: MoveEvent, king: Square, at: number, add: Add): void {
+  const sound = outcomeSound(outcome)
+  // A mated king clutches his crown first. Just before the very end, a draw has nothing to wait for
+  const delay = outcome === 'checkmate' ? ACTION_MS.yield * 0.4 : outcome === 'check' ? 0 : -LAND_MS / 2
+  if (sound) add(at + delay, 0, { do: 'sound', sound })
   if (outcome !== 'check' && outcome !== 'checkmate') return
 
   if ((promotion ?? piece) === 'q') {
@@ -211,6 +231,25 @@ function react({ piece, to, promotion, outcome }: MoveEvent, king: Square, at: n
   add(at, 0, { do: 'face', who: 'king', toward: to })
   const action = outcome === 'check' ? 'special' : 'yield'
   add(at, ACTION_MS[action], { do: 'play', who: 'king', action })
+}
+
+function outcomeSound(outcome: MoveEvent['outcome']): Sound | null {
+  switch (outcome) {
+    case 'none':
+      return null
+    case 'check':
+      return 'check'
+    case 'checkmate':
+      return 'end'
+    default:
+      return 'draw'
+  }
+}
+
+/** A sound for every step except the last one, which is heard when the character lands or strikes. */
+function footsteps(sound: Sound, steps: number, at: number, ms: number, add: Add): void {
+  const count = Math.max(1, Math.round(steps)) // as in travelPose
+  for (let i = 1; i < count; i++) add(at + (ms * i) / count, 0, { do: 'sound', sound })
 }
 
 /** Crosses the board in the character's own style. Gives back when it arrives. */
@@ -229,7 +268,14 @@ function travel(
   const ms = travelMs(piece, squares)
   add(at, ms, { do: 'travel', who, to, short, around: false })
 
+  if (piece === 'p') footsteps('step', squares * 2, at, ms, add)
+  if (piece === 'k') footsteps('tread', squares, at, ms, add)
+  if (piece === 'n') {
+    for (const beat of [0.04, 0.14, 0.24]) add(at + ms * beat, 0, { do: 'sound', sound: 'hoof' })
+    add(at + ms * 0.3, 0, { do: 'sound', sound: 'leap' })
+  }
   if (piece === 'r') {
+    footsteps('stomp', squares, at, ms, add)
     // One stomp for every step that travelPose takes
     const stomps = Math.max(1, Math.round(squares))
     for (let i = 1; i <= stomps; i++) {
@@ -239,10 +285,12 @@ function travel(
     }
   }
   if (piece === 'b') {
+    add(at, 0, { do: 'sound', sound: 'glide' })
     const dots = Math.ceil(squares * 3)
     for (let i = 1; i < dots; i++) add(whenAt(piece, i / dots, at, ms), 400, { do: 'effect', effect: 'light', on: who })
   }
   if (piece === 'q') {
+    add(whenAt(piece, 0.02, at, ms), 0, { do: 'sound', sound: 'dash' }) // she coils up first
     const copies = Math.min(5, Math.ceil(squares * 1.5))
     for (let i = 0; i < copies; i++) {
       add(whenAt(piece, (i + 0.5) / copies, at, ms), 250, { do: 'effect', effect: 'afterimage', on: who })
@@ -255,6 +303,8 @@ function travel(
 function land(who: Role, piece: PieceSymbol, at: number, add: Add): number {
   add(at, LAND_MS, { do: 'play', who, action: 'land' })
   if (piece !== 'b') add(at, 250, { do: 'effect', effect: 'dust', on: who })
+  const sound = LANDING[piece]
+  if (sound) add(at, 0, { do: 'sound', sound })
   return at + LAND_MS
 }
 

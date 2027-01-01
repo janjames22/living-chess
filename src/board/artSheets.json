@@ -23,6 +23,30 @@
       "special-1"
     ]
   },
+  "r": {
+    "file": "dolm.webp",
+    "width": 222,
+    "height": 225,
+    "feet": {
+      "x": 110,
+      "y": 223
+    },
+    "unit": 2.391304347826087,
+    "tall": 92,
+    "pictures": [
+      "attack-1",
+      "attack-2",
+      "attack-3",
+      "defeat-1",
+      "hurt-1",
+      "move-1",
+      "move-2",
+      "move-3",
+      "move-4",
+      "rest-1",
+      "special-1"
+    ]
+  },
   "b": {
     "file": "orla.webp",
     "width": 291,

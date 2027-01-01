@@ -78,3 +78,9 @@ it('knows where the sage holds her lantern, in front of her when the bolt flies'
     if (picture) expect(lantern[picture].x).toBeGreaterThan(0) // it never jumps behind her
   }
 })
+
+it('shows the rook with his shield when he castles, and charging when his blow lands', () => {
+  expect(paintedActionPose('r', 'special', 0.5).picture).toBe('special-1')
+  expect(paintedActionPose('r', 'special', 1).picture).toBeUndefined()
+  expect(paintedActionPose('r', 'attack', 200 / 450).picture).toBe('attack-2')
+})

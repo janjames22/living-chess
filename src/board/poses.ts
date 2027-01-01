@@ -189,6 +189,8 @@ export function paintedActionPose(piece: PieceSymbol, action: Exclude<Action, 'm
       }
     case 'special':
       if (piece === 'q') return { ...pose, lean: pose.lean / 4, picture: t > 0.12 && t < 0.88 ? 'special-1' : undefined }
+      // Dolm's picture has the shield in it, and he plants it as he leans in
+      if (piece === 'r') return { ...pose, picture: t > 0.12 && t < 0.88 ? 'special-1' : undefined }
       // The pawn stays on his knees until he becomes the new piece
       return piece === 'p' && t > 0.3 ? { ...REST, picture: 'special-1' } : pose
     default:

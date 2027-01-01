@@ -1,0 +1,20 @@
+{
+  "piece": "r",
+  "height": 92,
+  "edge": 7,
+  "shadow": 195,
+  "coolShadow": 110,
+  "pictures": {
+    "rest-1": { "right": 36 },
+    "move-1": { "scale": 1.06, "right": 34 },
+    "move-2": { "scale": 1.05, "right": 47 },
+    "move-3": { "scale": 1.06, "right": 64 },
+    "move-4": { "scale": 1.08, "right": 32 },
+    "attack-1": { "scale": 1.06, "right": 45 },
+    "attack-2": { "scale": 1.06, "right": 34 },
+    "attack-3": { "scale": 1.02, "right": 36 },
+    "hurt-1": { "scale": 1.1, "right": 40 },
+    "defeat-1": { "scale": 0.96, "right": 30 },
+    "special-1": { "scale": 1.02, "right": 10 }
+  }
+}

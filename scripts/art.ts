@@ -16,6 +16,8 @@ interface Settings {
   edge?: number
   /** How light a grey must be to count as ground shadow, for a figure that is grey itself. */
   shadow?: number
+  /** The same for a cool grey, more blue than green. For a figure of warm grey stone. */
+  coolShadow?: number
   /** The smallest white spot, in pixels, that is a hole in the lower half. Higher for shiny armour. */
   hole?: number
   /** The same for the upper half. It must stay above the size of the whites of the eyes. */
@@ -139,7 +141,7 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
     .raw()
     .toBuffer({ resolveWithObject: true })
   const { width, height } = info
-  const alpha = await soften(findFigure(data, width, height, shadow, hole, gap), width, height)
+  const alpha = await soften(findFigure(data, width, height, shadow, hole, gap, settings.coolShadow), width, height)
 
   const outline = grow(alpha, width, edge)
 
@@ -188,7 +190,15 @@ async function cutOut(file: string, name: string, settings: Settings): Promise<F
 }
 
 /** 255 where the figure is and 0 on the background, also in holes such as between spear and arm. */
-function findFigure(data: Buffer, width: number, height: number, shadow: number, below: number, above: number): Buffer {
+function findFigure(
+  data: Buffer,
+  width: number,
+  height: number,
+  shadow: number,
+  below: number,
+  above: number,
+  coolShadow = shadow,
+): Buffer {
   const figure = Buffer.alloc(width * height, 255)
   const seen = new Uint8Array(width * height)
   const whiteness = (i: number) => Math.min(data[i * 3], data[i * 3 + 1], data[i * 3 + 2])
@@ -196,7 +206,7 @@ function findFigure(data: Buffer, width: number, height: number, shadow: number,
   const isShadow = (i: number) => {
     const least = whiteness(i)
     const most = Math.max(data[i * 3], data[i * 3 + 1], data[i * 3 + 2])
-    return i > seen.length * SHADOW.from && least >= shadow && most - least <= SHADOW.colour
+    return i > seen.length * SHADOW.from && least >= (data[i * 3 + 2] > data[i * 3 + 1] ? coolShadow : shadow) && most - least <= SHADOW.colour
   }
 
   const flood = (start: number, white: number): number[] => {
